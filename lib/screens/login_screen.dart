@@ -20,7 +20,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   bool _isLoading = false;
   bool _obscurePassword = true;
-  bool _agreedToTerms = true; // ডিফল্টভাবে চেক করা থাকবে ইউজারদের সুবিধার জন্য
+  bool _agreedToTerms = true;
 
   @override
   void dispose() {
@@ -35,7 +35,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final String password = _passwordController.text.trim();
 
     if (user.isEmpty || password.isEmpty) {
-      _showMessage("Please enter your username/phone and password.", isError: true);
+      _showMessage("Please enter your username, email or phone and password.", isError: true);
       return;
     }
 
@@ -56,9 +56,7 @@ class _LoginScreenState extends State<LoginScreen> {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setBool('is_logged_in', true);
         await prefs.setString('username', response['username'] ?? user);
-        if (response['phone'] != null) {
-          await prefs.setString('phone', response['phone'].toString());
-        }
+
         if (response['user_id'] != null) {
           await prefs.setString('user_id', response['user_id'].toString());
         }
@@ -110,7 +108,6 @@ class _LoginScreenState extends State<LoginScreen> {
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // --- HEADER LOGO & TITLE ---
                 Center(
                   child: Container(
                     padding: const EdgeInsets.all(18),
@@ -136,7 +133,6 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
                 const SizedBox(height: 32),
 
-                // --- FORM CARD ---
                 Container(
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
@@ -144,27 +140,24 @@ class _LoginScreenState extends State<LoginScreen> {
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: Colors.white.withOpacity(0.05)),
                     boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.2),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4),
-                      ),
+                      BoxShadow(color: Colors.black.withOpacity(0.2), blurRadius: 12, offset: const Offset(0, 4)),
                     ],
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        "USERNAME OR PHONE",
+                        "USERNAME, EMAIL OR PHONE",
                         style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.0),
                       ),
                       const SizedBox(height: 8),
                       TextField(
                         controller: _userController,
+                        keyboardType: TextInputType.emailAddress,
                         style: const TextStyle(color: Colors.white, fontSize: 14),
                         decoration: _buildInputDecoration(
-                          hintText: "Enter username or phone number",
-                          prefixIcon: Icons.person_outline,
+                          hintText: "Enter username, email or phone",
+                          prefixIcon: Icons.account_circle_outlined,
                         ),
                       ),
                       const SizedBox(height: 20),
@@ -193,7 +186,6 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       const SizedBox(height: 16),
 
-                      // --- PRIVACY & TERMS CONSENT (Google Play Mandatory) ---
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
@@ -217,19 +209,13 @@ class _LoginScreenState extends State<LoginScreen> {
                                   TextSpan(
                                     text: "Privacy Policy",
                                     style: const TextStyle(color: kPrimaryColor, fontWeight: FontWeight.bold, decoration: TextDecoration.underline),
-                                    recognizer: TapGestureRecognizer()
-                                      ..onTap = () {
-                                        Navigator.push(context, MaterialPageRoute(builder: (_) => const LegalScreen(initialTabIndex: 0)));
-                                      },
+                                    recognizer: TapGestureRecognizer()..onTap = () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LegalScreen(initialTabIndex: 0))),
                                   ),
                                   const TextSpan(text: " and "),
                                   TextSpan(
                                     text: "Terms of Use",
                                     style: const TextStyle(color: kPrimaryColor, fontWeight: FontWeight.bold, decoration: TextDecoration.underline),
-                                    recognizer: TapGestureRecognizer()
-                                      ..onTap = () {
-                                        Navigator.push(context, MaterialPageRoute(builder: (_) => const LegalScreen(initialTabIndex: 1)));
-                                      },
+                                    recognizer: TapGestureRecognizer()..onTap = () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LegalScreen(initialTabIndex: 1))),
                                   ),
                                   const TextSpan(text: "."),
                                 ],
@@ -241,7 +227,6 @@ class _LoginScreenState extends State<LoginScreen> {
 
                       const SizedBox(height: 24),
 
-                      // --- LOGIN BUTTON ---
                       SizedBox(
                         width: double.infinity,
                         height: 48,
@@ -252,15 +237,8 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           onPressed: _isLoading ? null : _handleLogin,
                           child: _isLoading
-                              ? const SizedBox(
-                            height: 20,
-                            width: 20,
-                            child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                          )
-                              : const Text(
-                            "Sign In",
-                            style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
-                          ),
+                              ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                              : const Text("Sign In", style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold)),
                         ),
                       ),
                     ],
@@ -269,34 +247,20 @@ class _LoginScreenState extends State<LoginScreen> {
 
                 const SizedBox(height: 24),
 
-                // --- REGISTER REDIRECT ---
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     const Text("Don't have an account? ", style: TextStyle(color: Colors.white54, fontSize: 14)),
                     GestureDetector(
-                      onTap: () {
-                        Navigator.push(context, MaterialPageRoute(builder: (_) => const RegisterScreen()));
-                      },
-                      child: const Text(
-                        "Create Account",
-                        style: TextStyle(color: kPrimaryColor, fontSize: 14, fontWeight: FontWeight.bold),
-                      ),
+                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RegisterScreen())),
+                      child: const Text("Create Account", style: TextStyle(color: kPrimaryColor, fontSize: 14, fontWeight: FontWeight.bold)),
                     ),
                   ],
                 ),
-
                 const SizedBox(height: 16),
-
-                // --- BACK TO DASHBOARD (GUEST EXPLORE) ---
                 TextButton(
-                  onPressed: () {
-                    Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const MainLayout()));
-                  },
-                  child: const Text(
-                    "Back to Home",
-                    style: TextStyle(color: Colors.white38, fontSize: 13),
-                  ),
+                  onPressed: () => Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const MainLayout())),
+                  child: const Text("Back to Home", style: TextStyle(color: Colors.white38, fontSize: 13)),
                 ),
               ],
             ),
@@ -306,11 +270,7 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  InputDecoration _buildInputDecoration({
-    required String hintText,
-    required IconData prefixIcon,
-    Widget? suffixIcon,
-  }) {
+  InputDecoration _buildInputDecoration({required String hintText, required IconData prefixIcon, Widget? suffixIcon}) {
     return InputDecoration(
       hintText: hintText,
       hintStyle: const TextStyle(color: Colors.white30, fontSize: 13),
@@ -319,18 +279,9 @@ class _LoginScreenState extends State<LoginScreen> {
       filled: true,
       fillColor: kBackgroundColor,
       contentPadding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: Colors.white.withOpacity(0.08)),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: BorderSide(color: Colors.white.withOpacity(0.08)),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
-        borderSide: const BorderSide(color: kPrimaryColor, width: 1.5),
-      ),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: Colors.white.withOpacity(0.08))),
+      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: Colors.white.withOpacity(0.08))),
+      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: kPrimaryColor, width: 1.5)),
     );
   }
 }

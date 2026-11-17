@@ -24,68 +24,53 @@ class ApiService {
     }
   }
 
-  // --- 1. REGISTER API ---
-  static Future<Map<String, dynamic>> register(String username, String phone, String password) async {
+// --- REGISTER API (Updated for 4 parameters) ---
+  static Future<Map<String, dynamic>> register(String username, String email, String phone, String password) async {
     try {
       final response = await http.post(
-        Uri.parse("$baseUrl/register.php"),
+        Uri.parse('$baseUrl/register.php'),
         headers: {"Content-Type": "application/json"},
         body: jsonEncode({
           "username": username,
+          "email": email,   // নতুন যুক্ত হওয়া ইমেইল ফিল্ড
           "phone": phone,
           "password": password
         }),
       );
-
-      debugPrint("Register Response: ${response.body}");
 
       if (response.statusCode == 200) {
         return jsonDecode(response.body);
       } else {
-        return {"success": false, "message": "Server Error: ${response.statusCode}"};
+        return {"success": false, "message": "Server error: ${response.statusCode}"};
       }
     } catch (e) {
-      return {"success": false, "message": "Connection Failed: $e"};
+      return {"success": false, "message": "Failed to connect to server."};
     }
   }
 
-  // --- 2. LOGIN API ---
-  static Future<Map<String, dynamic>> login(String phone, String password) async {
+  // --- LOGIN API ---
+  static Future<Map<String, dynamic>> login(String user, String password) async {
     try {
       final response = await http.post(
-        Uri.parse("$baseUrl/login.php"),
+        Uri.parse('$baseUrl/login.php'),
         headers: {"Content-Type": "application/json"},
         body: jsonEncode({
-          "phone": phone,
+          // লগইনে user ফিল্ডের ভেতরেই username/email/phone যেকোনো একটা আসতে পারে
+          "username": user,
           "password": password
         }),
       );
 
-      debugPrint("Login Response: ${response.body}");
-
       if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-
-        // ✅ লগইন সফল হলে সেশনে user_id এবং username সেভ করা হচ্ছে
-        if (data['success'] == true) {
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.setBool('is_logged_in', true);
-          await prefs.setString('username', data['username'] ?? "User");
-
-          // 🔥 এই লাইনটি সবচেয়ে গুরুত্বপূর্ণ: user_id সেভ করা
-          if (data['user_id'] != null) {
-            await prefs.setString('user_id', data['user_id'].toString());
-          }
-        }
-
-        return data;
+        return jsonDecode(response.body);
       } else {
-        return {"success": false, "message": "Server Error: ${response.statusCode}"};
+        return {"success": false, "message": "Server error: ${response.statusCode}"};
       }
     } catch (e) {
-      return {"success": false, "message": "Connection Failed: $e"};
+      return {"success": false, "message": "Failed to connect to server."};
     }
   }
+
 
   // --- 3. GET DATA ---
   static Future<Map<String, dynamic>> getData() async {
