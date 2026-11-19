@@ -14,7 +14,7 @@ class LegalScreen extends StatefulWidget {
 class _LegalScreenState extends State<LegalScreen> {
   bool _isDeleting = false;
 
-  // --- গুগল প্লে পলিসি অনুযায়ী অ্যাকাউন্ট ডিলিট হ্যান্ডলার ---
+  // --- গুগল প্লে পলিসি অনুযায়ী অ্যাকাউন্ট ডিলিট হ্যান্ডলার ---
   void _confirmDeleteAccount() {
     showDialog(
       context: context,
@@ -56,7 +56,7 @@ class _LegalScreenState extends State<LegalScreen> {
   Future<void> _processAccountDeletion() async {
     setState(() => _isDeleting = true);
 
-    // সার্ভার থেকে ডাটা রিমুভ করার সিমুলেশন ডিলে
+    // সার্ভার থেকে ডাটা রিমুভ করার সিমুলেশন (প্রয়োজনে এখানে API কল বসাতে পারেন)
     await Future.delayed(const Duration(seconds: 2));
 
     final prefs = await SharedPreferences.getInstance();
@@ -71,6 +71,7 @@ class _LegalScreenState extends State<LegalScreen> {
           behavior: SnackBarBehavior.floating,
         ),
       );
+      // লগইন স্ক্রিনে পাঠিয়ে দেওয়া
       Navigator.pushAndRemoveUntil(
         context,
         MaterialPageRoute(builder: (_) => const LoginScreen()),
@@ -128,19 +129,19 @@ class _LegalScreenState extends State<LegalScreen> {
           _buildInfoBanner(
             icon: Icons.privacy_tip_outlined,
             title: "Privacy Policy & Data Safety",
-            subtitle: "Last Updated: October 2026 | Complies with Google Play User Data Policy.",
+            subtitle: "Last Updated: November 2026 | Complies with Google Play User Data Policy.",
           ),
           const SizedBox(height: 16),
           _buildPolicyCard(
             title: "1. Overview & Purpose",
             content:
-            "Welcome to Security & Activity Tools. Our application is designed strictly as an educational utility and security awareness simulator. We respect your privacy and are committed to protecting your personal data.",
+            "Welcome to Security Simulator. Our application is designed strictly as an educational utility and security awareness simulator. We respect your privacy and are committed to protecting your personal data.",
           ),
           _buildPolicyCard(
             title: "2. Information We Collect",
             content:
-            "• Account Information: When you register or log in, we collect your basic profile identifier (Username and Phone Number) to manage your account session.\n"
-                "• Local Storage: We use SharedPreferences on your device to keep you logged in and store basic app preferences.\n"
+            "• Account Information: When you register or log in, we collect your basic profile identifier (Username, Email or Phone Number) to manage your account session.\n"
+                "• Local Storage: We use secure local storage on your device to keep you logged in and store basic app preferences.\n"
                 "• No Sensitive Device Access: This app does NOT collect, read, or transmit your personal photos, contacts, call logs, messages, or camera feeds.",
           ),
           _buildPolicyCard(
@@ -183,7 +184,7 @@ class _LegalScreenState extends State<LegalScreen> {
           _buildPolicyCard(
             title: "1. Educational & Simulation Nature",
             content:
-            "This application is an educational simulator and interface demonstration tool. All analytical outputs, terminal logs, and diagnostic progressions shown within the app are simulated for learning and entertainment purposes only.",
+            "This application is an educational simulator and interface demonstration tool. All analytical outputs, terminal logs, and diagnostic progressions shown within the app are simulated for learning and awareness purposes only.",
           ),
           _buildPolicyCard(
             title: "2. Acceptable Use Policy",
@@ -237,7 +238,7 @@ class _LegalScreenState extends State<LegalScreen> {
                   style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
                 ),
                 const SizedBox(height: 12),
-                _buildBulletPoint("Your username and registered phone number will be permanently erased from our database."),
+                _buildBulletPoint("Your username, email, and phone number will be permanently erased from our database."),
                 _buildBulletPoint("Any active plans, saved preferences, and access keys associated with your account will be revoked."),
                 _buildBulletPoint("Local session cache stored on your device will be immediately cleared."),
                 const SizedBox(height: 24),

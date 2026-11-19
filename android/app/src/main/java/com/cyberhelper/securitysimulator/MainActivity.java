@@ -1,6 +1,4 @@
-package com.cyberhelper.full_fevice_fonitoring_pro;
-
+package com.cyberhelper.securitysimulator;
 import io.flutter.embedding.android.FlutterActivity;
-
 public class MainActivity extends FlutterActivity {
 }
