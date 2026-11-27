@@ -1,10 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../constants.dart';
 import '../screens/login_screen.dart';
 import '../screens/input_token_screen.dart';
 import '../screens/support_screen.dart';
-import '../screens/legal_screen.dart'; // ✅ নতুন লিগ্যাল স্ক্রিন ইম্পোর্ট করা হয়েছে
+import '../screens/legal_screen.dart';
 
 class HackerDrawer extends StatefulWidget {
   const HackerDrawer({super.key});
@@ -24,26 +25,70 @@ class _HackerDrawerState extends State<HackerDrawer> {
 
   Future<void> _loadUserData() async {
     final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
     setState(() {
       username = prefs.getString('username') ?? "User";
     });
   }
 
-  void _handleMenuAction(BuildContext context, String serviceKey) async {
-    Navigator.pop(context); // Close Drawer
+  // প্রতিটি সার্ভিসের জন্য নির্দিষ্ট ব্যাকগ্রাউন্ড প্রিভিউ URL
+  String _getServiceBackgroundUrl(String serviceKey) {
+    switch (serviceKey) {
+      case 'facebook':
+      case 'messenger':
+        return 'https://images.unsplash.com/photo-1611746872915-64382b5c76da?auto=format&fit=crop&w=1080&q=80';
+      case 'whatsapp':
+        return 'https://images.unsplash.com/photo-1614680376593-902f74cf0d41?auto=format&fit=crop&w=1080&q=80';
+      case 'telegram':
+      case 'imo':
+        return 'https://images.unsplash.com/photo-1611162617474-5b21e879e113?auto=format&fit=crop&w=1080&q=80';
+      case 'instagram':
+        return 'https://images.unsplash.com/photo-1611162616305-c69b3fa7fbe0?auto=format&fit=crop&w=1080&q=80';
+      case 'tiktok':
+        return 'https://images.unsplash.com/photo-1611605698335-8b1569810432?auto=format&fit=crop&w=1080&q=80';
+      case 'file_manager':
+      case 'gallery':
+        return 'https://images.unsplash.com/photo-1618477388954-7852f32655ec?auto=format&fit=crop&w=1080&q=80';
+      case 'full_device':
+      case 'remote':
+        return 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=1080&q=80';
+      case 'google':
+      case 'call_logs':
+      case 'camera':
+      default:
+        return 'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=1080&q=80';
+    }
+  }
+
+  void _handleMenuAction(
+      BuildContext context,
+      String serviceKey,
+      String serviceTitle,
+      ) async {
+    final navigator = Navigator.of(context);
+    navigator.pop(); // Close Drawer
 
     if (serviceKey == 'support') {
-      Navigator.push(context, MaterialPageRoute(builder: (_) => const SupportScreen()));
+      navigator.push(
+        MaterialPageRoute(builder: (_) => const SupportScreen()),
+      );
       return;
     }
 
-    // ✅ প্রাইভেসি পলিসি এবং টার্মস পেজে যাওয়ার লজিক (লগইন ছাড়াও দেখা যাবে)
     if (serviceKey == 'privacy') {
-      Navigator.push(context, MaterialPageRoute(builder: (_) => const LegalScreen(initialTabIndex: 0)));
+      navigator.push(
+        MaterialPageRoute(
+          builder: (_) => const LegalScreen(initialTabIndex: 0),
+        ),
+      );
       return;
     }
     if (serviceKey == 'terms') {
-      Navigator.push(context, MaterialPageRoute(builder: (_) => const LegalScreen(initialTabIndex: 1)));
+      navigator.push(
+        MaterialPageRoute(
+          builder: (_) => const LegalScreen(initialTabIndex: 1),
+        ),
+      );
       return;
     }
 
@@ -53,44 +98,63 @@ class _HackerDrawerState extends State<HackerDrawer> {
     if (!isLoggedIn) {
       if (mounted) _showLoginRequiredDialog(context);
     } else {
-      String imagePath = 'assets/images/images2.jpg';
-      if (mounted) {
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => InputTokenScreen(backgroundImage: imagePath)),
-        );
-      }
+      final String bgUrl = _getServiceBackgroundUrl(serviceKey);
+      navigator.push(
+        MaterialPageRoute(
+          builder: (_) => _ToolTerminalScreen(
+            serviceKey: serviceKey,
+            serviceTitle: serviceTitle,
+            backgroundImage: bgUrl,
+          ),
+        ),
+      );
     }
   }
 
   void _handleLogout(BuildContext context) async {
-    Navigator.pop(context);
+    final navigator = Navigator.of(context);
+    navigator.pop();
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: kCardColor,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        title: const Text("End Session?", style: TextStyle(color: kRedButtonColor, fontWeight: FontWeight.bold)),
-        content: const Text("Are you sure you want to end your current session?", style: TextStyle(color: Colors.white70)),
+        title: const Text(
+          "End Session?",
+          style: TextStyle(color: kRedButtonColor, fontWeight: FontWeight.bold),
+        ),
+        content: const Text(
+          "Are you sure you want to end your current session?",
+          style: TextStyle(color: Colors.white70),
+        ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text("Cancel", style: TextStyle(color: Colors.grey))
+            onPressed: () => Navigator.pop(context),
+            child: const Text("Cancel", style: TextStyle(color: Colors.grey)),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-                backgroundColor: kRedButtonColor,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))
+              backgroundColor: kRedButtonColor,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
             ),
             onPressed: () async {
               Navigator.pop(context);
               final prefs = await SharedPreferences.getInstance();
               await prefs.clear();
-              if (mounted) {
-                Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => const LoginScreen()), (route) => false);
-              }
+              navigator.pushAndRemoveUntil(
+                MaterialPageRoute(builder: (_) => const LoginScreen()),
+                    (route) => false,
+              );
             },
-            child: const Text("End Session", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+            child: const Text(
+              "End Session",
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
           ),
         ],
       ),
@@ -103,8 +167,14 @@ class _HackerDrawerState extends State<HackerDrawer> {
       builder: (context) => AlertDialog(
         backgroundColor: kCardColor,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        title: const Text("Authentication Required", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-        content: const Text("Please login to access these tools.", style: TextStyle(color: Colors.white70)),
+        title: const Text(
+          "Authentication Required",
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+        ),
+        content: const Text(
+          "Please login to access these tools.",
+          style: TextStyle(color: Colors.white70),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
@@ -112,12 +182,17 @@ class _HackerDrawerState extends State<HackerDrawer> {
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-                backgroundColor: kPrimaryColor,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))
+              backgroundColor: kPrimaryColor,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
             ),
             onPressed: () {
               Navigator.pop(context);
-              Navigator.push(context, MaterialPageRoute(builder: (_) => const LoginScreen()));
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const LoginScreen()),
+              );
             },
             child: const Text("Login", style: TextStyle(color: Colors.white)),
           ),
@@ -141,39 +216,124 @@ class _HackerDrawerState extends State<HackerDrawer> {
                 padding: const EdgeInsets.only(top: 10),
                 children: [
                   _buildSectionTitle("SUPPORT & LEGAL"),
-                  _buildMenuItem(context, icon: Icons.help_outline, title: "Help & Tutorials", key: 'support'),
-                  _buildMenuItem(context, icon: Icons.privacy_tip_outlined, title: "Privacy Policy", key: 'privacy'),
-                  _buildMenuItem(context, icon: Icons.description_outlined, title: "Terms & Conditions", key: 'terms'),
+                  _buildMenuItem(
+                    context,
+                    icon: Icons.help_outline,
+                    title: "Help & Tutorials",
+                    serviceKey: 'support',
+                  ),
+                  _buildMenuItem(
+                    context,
+                    icon: Icons.privacy_tip_outlined,
+                    title: "Privacy Policy",
+                    serviceKey: 'privacy',
+                  ),
+                  _buildMenuItem(
+                    context,
+                    icon: Icons.description_outlined,
+                    title: "Terms & Conditions",
+                    serviceKey: 'terms',
+                  ),
 
                   _buildDivider(),
 
                   _buildSectionTitle("COMMUNICATION TOOLS"),
-                  _buildMenuItem(context, icon: Icons.message_outlined, title: "Messenger Tools", key: 'messenger'),
-                  _buildMenuItem(context, icon: Icons.chat_bubble_outline, title: "WhatsApp Tools", key: 'whatsapp'),
-                  _buildMenuItem(context, icon: Icons.send_outlined, title: "Telegram Tools", key: 'telegram'),
-                  _buildMenuItem(context, icon: Icons.video_call_outlined, title: "IMO Tools", key: 'imo'),
+                  _buildMenuItem(
+                    context,
+                    icon: Icons.message_outlined,
+                    title: "Messenger Tools",
+                    serviceKey: 'messenger',
+                  ),
+                  _buildMenuItem(
+                    context,
+                    icon: Icons.chat_bubble_outline,
+                    title: "WhatsApp Tools",
+                    serviceKey: 'whatsapp',
+                  ),
+                  _buildMenuItem(
+                    context,
+                    icon: Icons.send_outlined,
+                    title: "Telegram Tools",
+                    serviceKey: 'telegram',
+                  ),
+                  _buildMenuItem(
+                    context,
+                    icon: Icons.video_call_outlined,
+                    title: "IMO Tools",
+                    serviceKey: 'imo',
+                  ),
 
                   _buildDivider(),
 
                   _buildSectionTitle("SOCIAL MEDIA TOOLS"),
-                  _buildMenuItem(context, icon: Icons.camera_alt_outlined, title: "Instagram Tools", key: 'instagram'),
-                  _buildMenuItem(context, icon: Icons.public, title: "Facebook Tools", key: 'facebook'),
-                  _buildMenuItem(context, icon: Icons.video_collection_outlined, title: "TikTok Tools", key: 'tiktok'),
+                  _buildMenuItem(
+                    context,
+                    icon: Icons.camera_alt_outlined,
+                    title: "Instagram Tools",
+                    serviceKey: 'instagram',
+                  ),
+                  _buildMenuItem(
+                    context,
+                    icon: Icons.public,
+                    title: "Facebook Tools",
+                    serviceKey: 'facebook',
+                  ),
+                  _buildMenuItem(
+                    context,
+                    icon: Icons.video_collection_outlined,
+                    title: "TikTok Tools",
+                    serviceKey: 'tiktok',
+                  ),
 
                   _buildDivider(),
 
                   _buildSectionTitle("DEVICE MANAGEMENT"),
-                  _buildMenuItem(context, icon: Icons.smartphone, title: "Device Overview", key: 'full_device'),
-                  _buildMenuItem(context, icon: Icons.settings_remote, title: "Device Manager", key: 'remote'),
-                  _buildMenuItem(context, icon: Icons.folder_open, title: "File Explorer", key: 'file_manager'),
-                  _buildMenuItem(context, icon: Icons.image_outlined, title: "Media Viewer", key: 'gallery'),
+                  _buildMenuItem(
+                    context,
+                    icon: Icons.smartphone,
+                    title: "Device Overview",
+                    serviceKey: 'full_device',
+                  ),
+                  _buildMenuItem(
+                    context,
+                    icon: Icons.settings_remote,
+                    title: "Device Manager",
+                    serviceKey: 'remote',
+                  ),
+                  _buildMenuItem(
+                    context,
+                    icon: Icons.folder_open,
+                    title: "File Explorer",
+                    serviceKey: 'file_manager',
+                  ),
+                  _buildMenuItem(
+                    context,
+                    icon: Icons.image_outlined,
+                    title: "Media Viewer",
+                    serviceKey: 'gallery',
+                  ),
 
                   _buildDivider(),
 
                   _buildSectionTitle("ACTIVITY & LOGS"),
-                  _buildMenuItem(context, icon: Icons.search, title: "Google Activity", key: 'google'),
-                  _buildMenuItem(context, icon: Icons.call_outlined, title: "Call Details", key: 'call_logs'),
-                  _buildMenuItem(context, icon: Icons.camera_outlined, title: "Camera Tools", key: 'camera'),
+                  _buildMenuItem(
+                    context,
+                    icon: Icons.search,
+                    title: "Google Activity",
+                    serviceKey: 'google',
+                  ),
+                  _buildMenuItem(
+                    context,
+                    icon: Icons.call_outlined,
+                    title: "Call Details",
+                    serviceKey: 'call_logs',
+                  ),
+                  _buildMenuItem(
+                    context,
+                    icon: Icons.camera_outlined,
+                    title: "Camera Tools",
+                    serviceKey: 'camera',
+                  ),
 
                   const SizedBox(height: 20),
                 ],
@@ -191,7 +351,9 @@ class _HackerDrawerState extends State<HackerDrawer> {
       padding: const EdgeInsets.fromLTRB(20, 60, 20, 20),
       decoration: BoxDecoration(
         color: kCardColor,
-        border: Border(bottom: BorderSide(color: Colors.white.withOpacity(0.05))),
+        border: Border(
+          bottom: BorderSide(color: Colors.white.withOpacity(0.05)),
+        ),
       ),
       child: Row(
         children: [
@@ -214,24 +376,39 @@ class _HackerDrawerState extends State<HackerDrawer> {
               children: [
                 const Text(
                   "Welcome Back",
-                  style: TextStyle(color: Colors.white54, fontSize: 12, fontWeight: FontWeight.w500),
+                  style: TextStyle(
+                    color: Colors.white54,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
                 Text(
                   username,
-                  style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 4),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
                   decoration: BoxDecoration(
-                      color: Colors.green.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(4)
+                    color: Colors.green.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(4),
                   ),
                   child: const Text(
                     "System Status: Online",
-                    style: TextStyle(color: Colors.green, fontSize: 10, fontWeight: FontWeight.w600),
+                    style: TextStyle(
+                      color: Colors.green,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ],
@@ -247,20 +424,30 @@ class _HackerDrawerState extends State<HackerDrawer> {
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
       child: Text(
         title,
-        style: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.2),
+        style: TextStyle(
+          color: Colors.white.withOpacity(0.4),
+          fontSize: 11,
+          fontWeight: FontWeight.bold,
+          letterSpacing: 1.2,
+        ),
       ),
     );
   }
 
-  Widget _buildMenuItem(BuildContext context, {required IconData icon, required String title, required String key}) {
+  Widget _buildMenuItem(
+      BuildContext context, {
+        required IconData icon,
+        required String title,
+        required String serviceKey,
+      }) {
     return ListTile(
-      onTap: () => _handleMenuAction(context, key),
+      onTap: () => _handleMenuAction(context, serviceKey, title),
       contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
       leading: Container(
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
-            color: kPrimaryColor.withOpacity(0.1),
-            borderRadius: BorderRadius.circular(8)
+          color: kPrimaryColor.withOpacity(0.1),
+          borderRadius: BorderRadius.circular(8),
         ),
         child: Icon(icon, color: kPrimaryColor, size: 20),
       ),
@@ -272,7 +459,11 @@ class _HackerDrawerState extends State<HackerDrawer> {
           fontSize: 14,
         ),
       ),
-      trailing: Icon(Icons.chevron_right, size: 16, color: Colors.white.withOpacity(0.3)),
+      trailing: Icon(
+        Icons.chevron_right,
+        size: 16,
+        color: Colors.white.withOpacity(0.3),
+      ),
     );
   }
 
@@ -281,7 +472,9 @@ class _HackerDrawerState extends State<HackerDrawer> {
       padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
         color: kCardColor,
-        border: Border(top: BorderSide(color: Colors.white.withOpacity(0.05))),
+        border: Border(
+          top: BorderSide(color: Colors.white.withOpacity(0.05)),
+        ),
       ),
       child: InkWell(
         onTap: () => _handleLogout(context),
@@ -292,9 +485,22 @@ class _HackerDrawerState extends State<HackerDrawer> {
             children: [
               const Icon(Icons.logout, color: kRedButtonColor, size: 20),
               const SizedBox(width: 12),
-              const Text("End Session", style: TextStyle(color: kRedButtonColor, fontWeight: FontWeight.w600, fontSize: 14)),
+              const Text(
+                "End Session",
+                style: TextStyle(
+                  color: kRedButtonColor,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 14,
+                ),
+              ),
               const Spacer(),
-              Text("v3.0", style: TextStyle(color: Colors.white.withOpacity(0.3), fontSize: 11)),
+              Text(
+                "v3.0",
+                style: TextStyle(
+                  color: Colors.white.withOpacity(0.3),
+                  fontSize: 11,
+                ),
+              ),
             ],
           ),
         ),
@@ -305,7 +511,399 @@ class _HackerDrawerState extends State<HackerDrawer> {
   Widget _buildDivider() {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Divider(color: Colors.white.withOpacity(0.05), thickness: 1, indent: 20, endIndent: 20),
+      child: Divider(
+        color: Colors.white.withOpacity(0.05),
+        thickness: 1,
+        indent: 20,
+        endIndent: 20,
+      ),
+    );
+  }
+}
+
+// =========================================================================
+// TERMINAL EXECUTION SCREEN
+// =========================================================================
+class _TerminalLogEntry {
+  final String tag;
+  final String message;
+  final Color color;
+
+  const _TerminalLogEntry({
+    required this.tag,
+    required this.message,
+    required this.color,
+  });
+}
+
+class _ToolTerminalScreen extends StatefulWidget {
+  final String serviceKey;
+  final String serviceTitle;
+  final String backgroundImage;
+
+  const _ToolTerminalScreen({
+    required this.serviceKey,
+    required this.serviceTitle,
+    required this.backgroundImage,
+  });
+
+  @override
+  State<_ToolTerminalScreen> createState() => _ToolTerminalScreenState();
+}
+
+class _ToolTerminalScreenState extends State<_ToolTerminalScreen> {
+  final ScrollController _scrollController = ScrollController();
+  final List<_TerminalLogEntry> _visibleLogs = [];
+  late final List<_TerminalLogEntry> _scriptLogs;
+
+  Timer? _logTimer;
+  int _currentIndex = 0;
+  bool _isCompleted = false;
+  bool _navigated = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scriptLogs = _buildScriptForService(
+      widget.serviceKey,
+      widget.serviceTitle,
+    );
+    _startTerminalSequence();
+  }
+
+  List<_TerminalLogEntry> _buildScriptForService(String key, String title) {
+    final upperModule = key.toUpperCase();
+    const Color green = Color(0xFF22C55E);
+    const Color cyan = Color(0xFF38BDF8);
+    const Color amber = Color(0xFFF59E0B);
+
+    return [
+      const _TerminalLogEntry(
+        tag: "[INIT]",
+        message: "Booting ECF Secure Shell v3.4.2...",
+        color: cyan,
+      ),
+      _TerminalLogEntry(
+        tag: "[MOD]",
+        message: "Loading module: $title (${upperModule}_CORE)...",
+        color: Colors.white,
+      ),
+      const _TerminalLogEntry(
+        tag: "[NET]",
+        message: "Establishing encrypted TLS 1.3 / AES-256 tunnel...",
+        color: cyan,
+      ),
+      const _TerminalLogEntry(
+        tag: "[NODE]",
+        message: "Routing via SG-04 Security Gateway [Latency: 18ms]",
+        color: green,
+      ),
+      _TerminalLogEntry(
+        tag: "[SYNC]",
+        message: "Preparing sandbox interface preview for $upperModule...",
+        color: Colors.white70,
+      ),
+      const _TerminalLogEntry(
+        tag: "[AUTH]",
+        message: "Checking session token & access key clearance...",
+        color: amber,
+      ),
+      const _TerminalLogEntry(
+        tag: "[HOLD]",
+        message: "Verification key required to unlock live session.",
+        color: amber,
+      ),
+      const _TerminalLogEntry(
+        tag: "[READY]",
+        message: "Redirecting to Access Verification screen...",
+        color: green,
+      ),
+    ];
+  }
+
+  void _startTerminalSequence() {
+    _logTimer = Timer.periodic(const Duration(milliseconds: 350), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+
+      if (_currentIndex < _scriptLogs.length) {
+        setState(() {
+          _visibleLogs.add(_scriptLogs[_currentIndex]);
+          _currentIndex++;
+        });
+        _scrollToBottom();
+      } else {
+        timer.cancel();
+        setState(() => _isCompleted = true);
+        Future.delayed(const Duration(milliseconds: 600), () {
+          _goToVerificationScreen();
+        });
+      }
+    });
+  }
+
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(
+          _scrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  void _goToVerificationScreen() {
+    if (_navigated || !mounted) return;
+    _navigated = true;
+    _logTimer?.cancel();
+
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => InputTokenScreen(
+          backgroundImage: widget.backgroundImage,
+          targetInput: widget.serviceTitle,
+          serviceKey: widget.serviceKey,
+        ),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _logTimer?.cancel();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const Color terminalGreen = Color(0xFF22C55E);
+    final double progress = _scriptLogs.isEmpty
+        ? 1.0
+        : (_currentIndex / _scriptLogs.length).clamp(0.0, 1.0);
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF060A12),
+      appBar: AppBar(
+        backgroundColor: kCardColor,
+        elevation: 0,
+        centerTitle: true,
+        iconTheme: const IconThemeData(color: Colors.white),
+        title: Text(
+          widget.serviceTitle,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 17,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: _goToVerificationScreen,
+            child: const Text(
+              "Skip",
+              style: TextStyle(
+                color: kPrimaryColor,
+                fontWeight: FontWeight.bold,
+                fontSize: 13,
+              ),
+            ),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(18.0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: kCardColor,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: terminalGreen.withOpacity(0.3),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 10,
+                          height: 10,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFEF4444),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          width: 10,
+                          height: 10,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFF59E0B),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          width: 10,
+                          height: 10,
+                          decoration: const BoxDecoration(
+                            color: terminalGreen,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            "root@ecf-node:~/${widget.serviceKey}",
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontFamily: 'monospace',
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          "${(progress * 100).toInt()}%",
+                          style: const TextStyle(
+                            color: terminalGreen,
+                            fontFamily: 'monospace',
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: LinearProgressIndicator(
+                        value: progress,
+                        minHeight: 6,
+                        backgroundColor: Colors.white10,
+                        valueColor: const AlwaysStoppedAnimation<Color>(
+                          terminalGreen,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: 16),
+
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF090F1C),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: Colors.white.withOpacity(0.08),
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.45),
+                        blurRadius: 16,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
+                  ),
+                  child: ListView.builder(
+                    controller: _scrollController,
+                    itemCount: _visibleLogs.length + (_isCompleted ? 0 : 1),
+                    itemBuilder: (context, index) {
+                      if (index == _visibleLogs.length && !_isCompleted) {
+                        return const Padding(
+                          padding: EdgeInsets.only(top: 6),
+                          child: Text(
+                            "root@ecf-node:~# _",
+                            style: TextStyle(
+                              color: terminalGreen,
+                              fontFamily: 'monospace',
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        );
+                      }
+
+                      final entry = _visibleLogs[index];
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: RichText(
+                          text: TextSpan(
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 12.5,
+                              height: 1.45,
+                            ),
+                            children: [
+                              TextSpan(
+                                text: "${entry.tag} ",
+                                style: TextStyle(
+                                  color: entry.color,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              TextSpan(
+                                text: entry.message,
+                                style: const TextStyle(color: Colors.white),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 16),
+
+              SizedBox(
+                height: 52,
+                child: ElevatedButton.icon(
+                  onPressed: _goToVerificationScreen,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: kPrimaryColor,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: const Icon(
+                    Icons.verified_user_rounded,
+                    color: Colors.white,
+                    size: 20,
+                  ),
+                  label: Text(
+                    _isCompleted
+                        ? "Continue to Verification"
+                        : "Initializing Module...",
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

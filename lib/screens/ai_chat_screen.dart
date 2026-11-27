@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../constants.dart';
 
 class _ChatMessage {
@@ -32,17 +33,38 @@ class _AiChatScreenState extends State<AiChatScreen> {
     const _ChatMessage(
       role: "assistant",
       content:
-      "আসসালামু আলাইকুম! আমি আপনার AI Support Assistant। অ্যাপের যেকোনো ফিচার, সাবস্ক্রিপশন বা টেকনিক্যাল বিষয়ে প্রশ্ন করতে পারেন।",
+      "আসসালামু আলাইকুম! Ethical Cyber Force সাপোর্ট টিম থেকে বলছি। আপনার অ্যাকাউন্ট স্ট্যাটাস, পেমেন্ট ভেরিফিকেশন বা ৫০% অফার প্যাকেজ সম্পর্কে কীভাবে সাহায্য করতে পারি?",
     ),
   ];
 
   final _quickPrompts = [
-    "কিভাবে অ্যাক্সেস কী পাবো?",
-    "পেমেন্ট ভেরিফিকেশন কতক্ষণ লাগে?",
-    "প্ল্যানগুলোর সুবিধা কী কী?",
+    "আমার অ্যাকাউন্ট ও পেমেন্ট স্ট্যাটাস কী?",
+    "৫০% অফার প্যাকেজগুলোর দাম কত?",
+    "কিভাবে পেমেন্ট করে অ্যাক্টিভ করবো?",
   ];
 
   bool _isTyping = false;
+  int _userId = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCurrentUserId();
+  }
+
+  Future<void> _loadCurrentUserId() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final dynamic rawId =
+          prefs.get('user_id') ?? prefs.get('id') ?? prefs.get('uid');
+      if (rawId != null) {
+        final parsed = int.tryParse(rawId.toString());
+        if (parsed != null && parsed > 0 && mounted) {
+          setState(() => _userId = parsed);
+        }
+      }
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
@@ -73,7 +95,10 @@ class _AiChatScreenState extends State<AiChatScreen> {
       _messageController.clear();
     }
 
-    // আগের মেসেজগুলো কনটেক্সট হিসেবে নেওয়া (ওয়েলকাম মেসেজ বাদে)
+    if (_userId == 0) {
+      await _loadCurrentUserId();
+    }
+
     final historyPayload = _messages
         .skip(1)
         .map((m) => {
@@ -94,6 +119,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
         Uri.parse(_chatApiUrl),
         headers: {"Content-Type": "text/plain; charset=UTF-8"},
         body: jsonEncode({
+          "user_id": _userId,
           "message": text,
           "history": historyPayload,
         }),
@@ -117,7 +143,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
       } else {
         final errMsg = (data is Map && data["message"] != null)
             ? data["message"].toString()
-            : "AI থেকে উত্তর পাওয়া যায়নি। আবার চেষ্টা করুন।";
+            : "সাপোর্ট সার্ভার থেকে উত্তর পাওয়া যায়নি। আবার চেষ্টা করুন।";
         setState(() {
           _messages.add(
             _ChatMessage(role: "assistant", content: "⚠️ $errMsg"),
@@ -180,7 +206,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  "AI Support Assistant",
+                  "Customer Support",
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 16,
@@ -193,7 +219,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
                     Icon(Icons.circle, color: onlineGreen, size: 8),
                     SizedBox(width: 5),
                     Text(
-                      "Online • Instant Reply",
+                      "Online • Live Support Executive",
                       style: TextStyle(
                         color: onlineGreen,
                         fontSize: 11,
@@ -240,7 +266,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
             ),
           ),
 
-          // --- কুইক সাজেশন চিপস (শুরুতে দেখাবে) ---
+          // --- কুইক সাজেশন চিপস ---
           if (_messages.length == 1 && !_isTyping)
             SizedBox(
               height: 44,
@@ -359,7 +385,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
                 color: kPrimaryColor.withOpacity(0.18),
               ),
               child: const Icon(
-                Icons.smart_toy_rounded,
+                Icons.support_agent_rounded,
                 color: kPrimaryColor,
                 size: 17,
               ),
@@ -423,7 +449,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
               color: kPrimaryColor.withOpacity(0.18),
             ),
             child: const Icon(
-              Icons.smart_toy_rounded,
+              Icons.support_agent_rounded,
               color: kPrimaryColor,
               size: 17,
             ),
@@ -453,7 +479,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
                 ),
                 SizedBox(width: 10),
                 Text(
-                  "AI is typing...",
+                  "Typing...",
                   style: TextStyle(
                     color: Colors.white60,
                     fontSize: 12.5,
