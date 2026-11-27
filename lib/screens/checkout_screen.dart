@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../constants.dart';
+import '../services/api_service.dart';
 
 class CheckoutScreen extends StatefulWidget {
   final String planName;
@@ -24,9 +26,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   bool _isLoading = false;
 
   final String _bkashNumber = "01355861973 (Personal)";
-  final String _nagadNumber = "01355861973 (Personal)";
+  final String _nagadNumber = "01333819608 (Personal)";
 
-  // --- পেমেন্ট সাবমিট হ্যান্ডলার ---
+  // --- আসল পেমেন্ট সাবমিট হ্যান্ডলার ---
   Future<void> _submitPayment() async {
     final senderNumber = _senderNumberController.text.trim();
     final trxId = _trxIdController.text.trim();
@@ -38,13 +40,32 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
     setState(() => _isLoading = true);
 
-    // TODO: এখানে আপনার ApiService.submitPayment(senderNumber, trxId, plan) কল করবেন
-    await Future.delayed(const Duration(seconds: 2)); // API কলের সিমুলেশন
+    try {
+      // "2900৳" থেকে শুধু সংখ্যা "2900" আলাদা করা
+      final cleanAmount = widget.price.replaceAll(RegExp(r'[^0-9.]'), '');
+      // TrxID এবং Sender Number একসাথে পাঠানো (যাতে অ্যাডমিন প্যানেলে দুটোই দেখা যায়)
+      final combinedTrxInfo = "$trxId ($senderNumber)";
 
-    if (!mounted) return;
-    setState(() => _isLoading = false);
+      final res = await ApiService.submitPayment(
+        method: _selectedMethod,
+        amount: cleanAmount.isEmpty ? widget.price : cleanAmount,
+        trxInfo: combinedTrxInfo,
+        plan: widget.planName,
+      );
 
-    _showSuccessDialog();
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+
+      if (res['success'] == true) {
+        _showSuccessDialog();
+      } else {
+        _showMessage(res['message'] ?? "Payment submission failed.", isError: true);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      _showMessage("Connection Error. Please try again.", isError: true);
+    }
   }
 
   void _showSuccessDialog() {
@@ -99,6 +120,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   @override
   Widget build(BuildContext context) {
     String currentNumber = _selectedMethod == 'bKash' ? _bkashNumber : _nagadNumber;
+    String rawCopyNumber = _selectedMethod == 'bKash' ? "01355861973" : "01333819608";
 
     return Scaffold(
       backgroundColor: kBackgroundColor,
@@ -176,14 +198,27 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       ],
                     ),
                   ),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(color: kBackgroundColor, borderRadius: BorderRadius.circular(8)),
-                    child: Text(
-                      currentNumber,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: kPrimaryColor, fontSize: 18, fontWeight: FontWeight.bold, letterSpacing: 1.5),
+                  GestureDetector(
+                    onTap: () {
+                      Clipboard.setData(ClipboardData(text: rawCopyNumber));
+                      _showMessage("Number copied: $rawCopyNumber");
+                    },
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(color: kBackgroundColor, borderRadius: BorderRadius.circular(8)),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            currentNumber,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: kPrimaryColor, fontSize: 17, fontWeight: FontWeight.bold, letterSpacing: 1.2),
+                          ),
+                          const SizedBox(width: 8),
+                          const Icon(Icons.copy, color: kPrimaryColor, size: 18),
+                        ],
+                      ),
                     ),
                   ),
                 ],
