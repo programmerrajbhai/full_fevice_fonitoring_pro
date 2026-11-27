@@ -8,6 +8,7 @@ import '../widgets/hacker_button.dart';
 import '../widgets/hacker_loading.dart';
 import 'login_screen.dart';
 import 'input_token_screen.dart';
+import 'ai_chat_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
   final bool? isPremium;
@@ -39,6 +40,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _messengerController.dispose();
     _facebookController.dispose();
     super.dispose();
+  }
+
+  // --- AI Support Chat Open ---
+  void _openAiSupportChat() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const AiChatScreen()),
+    );
   }
 
   // --- Clean Disclaimer Dialog ---
@@ -200,8 +209,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
         elevation: 1,
         iconTheme: const IconThemeData(color: Colors.white),
       ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: _openAiSupportChat,
+        backgroundColor: kPrimaryColor,
+        foregroundColor: Colors.white,
+        elevation: 6,
+        tooltip: "AI Support Chat",
+        child: const Icon(Icons.support_agent_rounded, size: 28),
+      ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16.0),
+        padding: const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 88.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
