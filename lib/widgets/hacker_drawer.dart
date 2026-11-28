@@ -31,32 +31,39 @@ class _HackerDrawerState extends State<HackerDrawer> {
     });
   }
 
-  // প্রতিটি সার্ভিসের জন্য নির্দিষ্ট ব্যাকগ্রাউন্ড প্রিভিউ URL
-  String _getServiceBackgroundUrl(String serviceKey) {
+  // প্রতিটি সার্ভিসের জন্য assets/images/ থেকে নির্ভুল ইমেজ ম্যাপিং
+  String _getServiceBackgroundAsset(String serviceKey) {
     switch (serviceKey) {
-      case 'facebook':
       case 'messenger':
-        return 'https://images.unsplash.com/photo-1611746872915-64382b5c76da?auto=format&fit=crop&w=1080&q=80';
+        return 'assets/images/WhatsApp Image 2026-11-28 at 22.22.24.jpeg';
       case 'whatsapp':
-        return 'https://images.unsplash.com/photo-1614680376593-902f74cf0d41?auto=format&fit=crop&w=1080&q=80';
+        return 'assets/images/WhatsApp Image 2026-11-28 at 22.22.25.jpeg';
       case 'telegram':
+        return 'assets/images/WhatsApp Image 2026-11-28 at 22.26.37.jpeg';
       case 'imo':
-        return 'https://images.unsplash.com/photo-1611162617474-5b21e879e113?auto=format&fit=crop&w=1080&q=80';
+        return 'assets/images/WhatsApp Image 2026-11-28 at 22.22.27.jpeg';
       case 'instagram':
-        return 'https://images.unsplash.com/photo-1611162616305-c69b3fa7fbe0?auto=format&fit=crop&w=1080&q=80';
+        return 'assets/images/WhatsApp Image 2026-11-28 at 22.22.26 (1).jpeg';
+      case 'facebook':
+        return 'assets/images/WhatsApp Image 2026-11-28 at 22.22.26.jpeg';
       case 'tiktok':
-        return 'https://images.unsplash.com/photo-1611605698335-8b1569810432?auto=format&fit=crop&w=1080&q=80';
-      case 'file_manager':
-      case 'gallery':
-        return 'https://images.unsplash.com/photo-1618477388954-7852f32655ec?auto=format&fit=crop&w=1080&q=80';
+        return 'assets/images/WhatsApp Image 2026-11-28 at 22.22.27 (1).jpeg';
       case 'full_device':
+        return 'assets/images/WhatsApp Image 2026-11-28 at 22.22.29 (2).jpeg';
       case 'remote':
-        return 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=1080&q=80';
+        return 'assets/images/WhatsApp Image 2026-11-28 at 22.22.29 (1).jpeg';
+      case 'file_manager':
+        return 'assets/images/WhatsApp Image 2026-11-28 at 22.22.29.jpeg';
+      case 'gallery':
+        return 'assets/images/WhatsApp Image 2026-11-28 at 22.22.28 (2).jpeg';
       case 'google':
+        return 'assets/images/WhatsApp Image 2026-11-28 at 22.22.28.jpeg';
       case 'call_logs':
+        return 'assets/images/WhatsApp Image 2026-11-28 at 22.22.28 (1).jpeg';
       case 'camera':
+        return 'assets/images/WhatsApp Image 2026-11-28 at 22.22.27 (2).jpeg';
       default:
-        return 'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=1080&q=80';
+        return 'assets/images/images2.jpg';
     }
   }
 
@@ -98,13 +105,13 @@ class _HackerDrawerState extends State<HackerDrawer> {
     if (!isLoggedIn) {
       if (mounted) _showLoginRequiredDialog(context);
     } else {
-      final String bgUrl = _getServiceBackgroundUrl(serviceKey);
+      final String bgAsset = _getServiceBackgroundAsset(serviceKey);
       navigator.push(
         MaterialPageRoute(
           builder: (_) => _ToolTerminalScreen(
             serviceKey: serviceKey,
             serviceTitle: serviceTitle,
-            backgroundImage: bgUrl,
+            backgroundImage: bgAsset,
           ),
         ),
       );
@@ -907,3 +914,4 @@ class _ToolTerminalScreenState extends State<_ToolTerminalScreen> {
     );
   }
 }
+
