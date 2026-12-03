@@ -1,7 +1,9 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../constants.dart';
 import '../services/api_service.dart';
+import '../services/pixel_tracker.dart';
 import 'legal_screen.dart';
 
 class RegisterScreen extends StatefulWidget {
@@ -13,8 +15,8 @@ class RegisterScreen extends StatefulWidget {
 
 class _RegisterScreenState extends State<RegisterScreen> {
   final TextEditingController _usernameController = TextEditingController();
-  final TextEditingController _emailController = TextEditingController(); // Email ফিল্ড
-  final TextEditingController _phoneController = TextEditingController(); // Phone ফিল্ড
+  final TextEditingController _emailController = TextEditingController();
+  final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
   final TextEditingController _confirmPasswordController = TextEditingController();
 
@@ -40,7 +42,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final String password = _passwordController.text.trim();
     final String confirmPassword = _confirmPasswordController.text.trim();
 
-    // সবগুলো ফিল্ড রিকোয়ার্ড
     if (username.isEmpty || email.isEmpty || phone.isEmpty || password.isEmpty) {
       _showMessage("Please fill in all required fields (Email & Phone).", isError: true);
       return;
@@ -64,17 +65,28 @@ class _RegisterScreenState extends State<RegisterScreen> {
     setState(() => _isLoading = true);
 
     try {
-      // API call (এখানে api_service.dart ফাইলে register মেথডে ৪টি প্যারামিটার পাস করতে হবে)
       final response = await ApiService.register(username, email, phone, password);
 
       if (!mounted) return;
       setState(() => _isLoading = false);
 
       if (response['success'] == true) {
+        // CAPI-তে হ্যাশড ইমেইল ও ফোন পাঠানোর জন্য লোকাল স্টোরেজে সংরক্ষণ
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('email', email);
+        await prefs.setString('phone', phone);
+
+        // Meta Pixel: CompleteRegistration ইভেন্ট ফায়ার
+        PixelTracker.trackRegistration(method: "AppSignUp");
+
+        if (!mounted) return;
         _showMessage("Account created successfully! Please sign in.", isError: false);
         Navigator.pop(context);
       } else {
-        _showMessage(response['message'] ?? "Registration failed. Try a different username/email/phone.", isError: true);
+        _showMessage(
+          response['message'] ?? "Registration failed. Try a different username/email/phone.",
+          isError: true,
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -99,7 +111,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
     return Scaffold(
       backgroundColor: kBackgroundColor,
       appBar: AppBar(
-        title: const Text("Create Account", style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600)),
+        title: const Text(
+          "Create Account",
+          style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600),
+        ),
         backgroundColor: kCardColor,
         centerTitle: true,
         elevation: 1,
@@ -111,9 +126,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text("Join Security & Activity Tools", style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold)),
+              const Text(
+                "Join Security & Activity Tools",
+                style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold),
+              ),
               const SizedBox(height: 6),
-              const Text("Create a profile to manage your utilities and preferences.", style: TextStyle(color: Colors.white54, fontSize: 13)),
+              const Text(
+                "Create a profile to manage your utilities and preferences.",
+                style: TextStyle(color: Colors.white54, fontSize: 13),
+              ),
               const SizedBox(height: 24),
 
               Container(
@@ -122,45 +143,92 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   color: kCardColor,
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: Colors.white.withOpacity(0.05)),
-                  boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.2), blurRadius: 12, offset: const Offset(0, 4))],
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.2),
+                      blurRadius: 12,
+                      offset: const Offset(0, 4),
+                    )
+                  ],
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // --- USERNAME ---
-                    const Text("USERNAME / FULL NAME", style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.0)),
+                    const Text(
+                      "USERNAME / FULL NAME",
+                      style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1.0,
+                      ),
+                    ),
                     const SizedBox(height: 8),
                     TextField(
                       controller: _usernameController,
                       style: const TextStyle(color: Colors.white, fontSize: 14),
-                      decoration: _buildInputDecoration(hintText: "Choose a username", prefixIcon: Icons.person_outline),
+                      decoration: _buildInputDecoration(
+                        hintText: "Choose a username",
+                        prefixIcon: Icons.person_outline,
+                      ),
                     ),
                     const SizedBox(height: 18),
 
                     // --- EMAIL ---
-                    const Text("EMAIL ADDRESS", style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.0)),
+                    const Text(
+                      "EMAIL ADDRESS",
+                      style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1.0,
+                      ),
+                    ),
                     const SizedBox(height: 8),
                     TextField(
                       controller: _emailController,
                       keyboardType: TextInputType.emailAddress,
                       style: const TextStyle(color: Colors.white, fontSize: 14),
-                      decoration: _buildInputDecoration(hintText: "Enter your email address", prefixIcon: Icons.email_outlined),
+                      decoration: _buildInputDecoration(
+                        hintText: "Enter your email address",
+                        prefixIcon: Icons.email_outlined,
+                      ),
                     ),
                     const SizedBox(height: 18),
 
                     // --- PHONE NUMBER ---
-                    const Text("PHONE NUMBER", style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.0)),
+                    const Text(
+                      "PHONE NUMBER",
+                      style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1.0,
+                      ),
+                    ),
                     const SizedBox(height: 8),
                     TextField(
                       controller: _phoneController,
                       keyboardType: TextInputType.phone,
                       style: const TextStyle(color: Colors.white, fontSize: 14),
-                      decoration: _buildInputDecoration(hintText: "Enter your phone number", prefixIcon: Icons.phone_android_outlined),
+                      decoration: _buildInputDecoration(
+                        hintText: "Enter your phone number",
+                        prefixIcon: Icons.phone_android_outlined,
+                      ),
                     ),
                     const SizedBox(height: 18),
 
                     // --- PASSWORD ---
-                    const Text("PASSWORD", style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.0)),
+                    const Text(
+                      "PASSWORD",
+                      style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1.0,
+                      ),
+                    ),
                     const SizedBox(height: 8),
                     TextField(
                       controller: _passwordController,
@@ -170,7 +238,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         hintText: "Minimum 6 characters",
                         prefixIcon: Icons.lock_outline,
                         suffixIcon: IconButton(
-                          icon: Icon(_obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined, color: Colors.white54, size: 20),
+                          icon: Icon(
+                            _obscurePassword ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                            color: Colors.white54,
+                            size: 20,
+                          ),
                           onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                         ),
                       ),
@@ -178,13 +250,24 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     const SizedBox(height: 18),
 
                     // --- CONFIRM PASSWORD ---
-                    const Text("CONFIRM PASSWORD", style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.0)),
+                    const Text(
+                      "CONFIRM PASSWORD",
+                      style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1.0,
+                      ),
+                    ),
                     const SizedBox(height: 8),
                     TextField(
                       controller: _confirmPasswordController,
                       obscureText: _obscurePassword,
                       style: const TextStyle(color: Colors.white, fontSize: 14),
-                      decoration: _buildInputDecoration(hintText: "Re-enter your password", prefixIcon: Icons.verified_user_outlined),
+                      decoration: _buildInputDecoration(
+                        hintText: "Re-enter your password",
+                        prefixIcon: Icons.verified_user_outlined,
+                      ),
                     ),
                     const SizedBox(height: 18),
 
@@ -193,7 +276,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         SizedBox(
-                          height: 24, width: 24,
+                          height: 24,
+                          width: 24,
                           child: Checkbox(
                             value: _agreedToTerms,
                             activeColor: kPrimaryColor,
@@ -210,14 +294,34 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                 const TextSpan(text: "By creating an account, I agree to the "),
                                 TextSpan(
                                   text: "Privacy Policy",
-                                  style: const TextStyle(color: kPrimaryColor, fontWeight: FontWeight.bold, decoration: TextDecoration.underline),
-                                  recognizer: TapGestureRecognizer()..onTap = () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LegalScreen(initialTabIndex: 0))),
+                                  style: const TextStyle(
+                                    color: kPrimaryColor,
+                                    fontWeight: FontWeight.bold,
+                                    decoration: TextDecoration.underline,
+                                  ),
+                                  recognizer: TapGestureRecognizer()
+                                    ..onTap = () => Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => const LegalScreen(initialTabIndex: 0),
+                                      ),
+                                    ),
                                 ),
                                 const TextSpan(text: " and "),
                                 TextSpan(
                                   text: "Terms",
-                                  style: const TextStyle(color: kPrimaryColor, fontWeight: FontWeight.bold, decoration: TextDecoration.underline),
-                                  recognizer: TapGestureRecognizer()..onTap = () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LegalScreen(initialTabIndex: 1))),
+                                  style: const TextStyle(
+                                    color: kPrimaryColor,
+                                    fontWeight: FontWeight.bold,
+                                    decoration: TextDecoration.underline,
+                                  ),
+                                  recognizer: TapGestureRecognizer()
+                                    ..onTap = () => Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => const LegalScreen(initialTabIndex: 1),
+                                      ),
+                                    ),
                                 ),
                                 const TextSpan(text: "."),
                               ],
@@ -240,8 +344,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         ),
                         onPressed: _isLoading ? null : _handleRegister,
                         child: _isLoading
-                            ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                            : const Text("Create Account", style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold)),
+                            ? const SizedBox(
+                          height: 20,
+                          width: 20,
+                          child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                        )
+                            : const Text(
+                          "Create Account",
+                          style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold),
+                        ),
                       ),
                     ),
                   ],
@@ -255,7 +366,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   const Text("Already have an account? ", style: TextStyle(color: Colors.white54, fontSize: 14)),
                   GestureDetector(
                     onTap: () => Navigator.pop(context),
-                    child: const Text("Sign In", style: TextStyle(color: kPrimaryColor, fontSize: 14, fontWeight: FontWeight.bold)),
+                    child: const Text(
+                      "Sign In",
+                      style: TextStyle(color: kPrimaryColor, fontSize: 14, fontWeight: FontWeight.bold),
+                    ),
                   ),
                 ],
               ),
@@ -266,7 +380,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
   }
 
-  InputDecoration _buildInputDecoration({required String hintText, required IconData prefixIcon, Widget? suffixIcon}) {
+  InputDecoration _buildInputDecoration({
+    required String hintText,
+    required IconData prefixIcon,
+    Widget? suffixIcon,
+  }) {
     return InputDecoration(
       hintText: hintText,
       hintStyle: const TextStyle(color: Colors.white30, fontSize: 13),
@@ -275,9 +393,18 @@ class _RegisterScreenState extends State<RegisterScreen> {
       filled: true,
       fillColor: kBackgroundColor,
       contentPadding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: Colors.white.withOpacity(0.08))),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: Colors.white.withOpacity(0.08))),
-      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: kPrimaryColor, width: 1.5)),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: Colors.white.withOpacity(0.08)),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: Colors.white.withOpacity(0.08)),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: kPrimaryColor, width: 1.5),
+      ),
     );
   }
 }

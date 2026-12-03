@@ -3,14 +3,75 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:youtube_player_flutter/youtube_player_flutter.dart';
 import '../constants.dart';
 import '../widgets/hacker_drawer.dart';
 import '../widgets/hacker_input.dart';
 import '../widgets/hacker_button.dart';
 import '../widgets/hacker_loading.dart';
+import '../widgets/universal_youtube_player_mobile.dart'
+if (dart.library.html) '../widgets/universal_youtube_player_web.dart';
 import 'login_screen.dart';
 import 'input_token_screen.dart';
 import 'ai_chat_screen.dart';
+
+// =========================================================================
+// ⏱️ ACTION TERMINAL LOADING TIME (৩০-৪০ সেকেন্ডের মধ্যে যেকোনো সময় দিন)
+// =========================================================================
+const int kActionTerminalSeconds = 35;
+// =========================================================================
+
+// =========================================================================
+// 🎬 VIDEO TUTORIALS LIST (এখান থেকে সহজেই নতুন YouTube ভিডিও যোগ বা পরিবর্তন করুন)
+// =========================================================================
+class _TutorialVideoItem {
+  final String title;
+  final String subtitle;
+  final String duration;
+  final String category;
+  final String youtubeUrlOrId;
+
+  const _TutorialVideoItem({
+    required this.title,
+    required this.subtitle,
+    required this.duration,
+    required this.category,
+    required this.youtubeUrlOrId,
+  });
+
+  String get videoId {
+    return YoutubePlayer.convertUrlToId(youtubeUrlOrId) ??
+        youtubeUrlOrId.trim();
+  }
+
+  String get thumbnailUrl =>
+      "https://img.youtube.com/vi/$videoId/hqdefault.jpg";
+}
+
+const List<_TutorialVideoItem> _tutorialVideos = [
+  _TutorialVideoItem(
+    title: "1. How to Create & Verify Account",
+    subtitle: "নতুন অ্যাকাউন্ট তৈরি এবং লগইন করার সম্পূর্ণ নিয়ম",
+    duration: "03:25",
+    category: "ACCOUNT",
+    youtubeUrlOrId: "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+  ),
+  _TutorialVideoItem(
+    title: "2. How to Deposit & Buy VIP Package",
+    subtitle: "bKash / Nagad / Crypto দিয়ে ডিপোজিট ও প্যাকেজ অ্যাক্টিভেশন গাইড",
+    duration: "04:50",
+    category: "DEPOSIT",
+    youtubeUrlOrId: "https://www.youtube.com/watch?v=LXb3EKWsInQ",
+  ),
+  _TutorialVideoItem(
+    title: "3. How to Use Device & Live Location Tools",
+    subtitle: "কান্ট্রি কোড ও Access Key ব্যবহার করে টুলস চালানোর নিয়ম",
+    duration: "05:15",
+    category: "GUIDE",
+    youtubeUrlOrId: "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+  ),
+];
+// =========================================================================
 
 class _CountryCodeItem {
   final String name;
@@ -80,7 +141,6 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
-  // --- Controllers for Inputs ---
   final TextEditingController _deviceController = TextEditingController();
   final TextEditingController _locationController = TextEditingController();
   final TextEditingController _facebookController = TextEditingController();
@@ -109,7 +169,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     super.dispose();
   }
 
-  // --- AI Support Chat Open ---
   void _openAiSupportChat() {
     Navigator.push(
       context,
@@ -117,7 +176,339 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  // --- Redirect to WhatsApp ---
+  void _showTutorialsBottomSheet() {
+    const Color ytRed = Color(0xFFFF0033);
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: kCardColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+            child: SizedBox(
+              height: MediaQuery.of(context).size.height * 0.72,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 44,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.white24,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: ytRed.withOpacity(0.16),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.play_circle_fill_rounded,
+                          color: ytRed,
+                          size: 22,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      const Text(
+                        "Video Tutorials & Guides",
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 5),
+                  const Text(
+                    "অ্যাকাউন্ট খোলা, ডিপোজিট ও ব্যবহারবিধি জানতে ভিডিও দেখুন",
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white60,
+                      fontSize: 12,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Expanded(
+                    child: ListView.separated(
+                      itemCount: _tutorialVideos.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 12),
+                      itemBuilder: (context, index) {
+                        final video = _tutorialVideos[index];
+                        return _buildTutorialVideoCard(
+                          sheetContext: sheetContext,
+                          video: video,
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildTutorialVideoCard({
+    required BuildContext sheetContext,
+    required _TutorialVideoItem video,
+  }) {
+    const Color ytRed = Color(0xFFFF0033);
+
+    return Material(
+      color: kBackgroundColor,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () {
+          Navigator.pop(sheetContext);
+          _openTutorialPlayerDialog(video);
+        },
+        child: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.white.withOpacity(0.08)),
+          ),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: SizedBox(
+                  width: 118,
+                  height: 74,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Image.network(
+                        video.thumbnailUrl,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Container(
+                          color: const Color(0xFF1E293B),
+                          child: const Icon(
+                            Icons.ondemand_video_rounded,
+                            color: Colors.white54,
+                            size: 30,
+                          ),
+                        ),
+                      ),
+                      Container(color: Colors.black.withOpacity(0.32)),
+                      Center(
+                        child: Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: const BoxDecoration(
+                            color: ytRed,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.play_arrow_rounded,
+                            color: Colors.white,
+                            size: 20,
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        right: 5,
+                        bottom: 5,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withOpacity(0.8),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            video.duration,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: ytRed.withOpacity(0.16),
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                      child: Text(
+                        video.category,
+                        style: const TextStyle(
+                          color: Color(0xFFFF6B81),
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      video.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      video.subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white54,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openTutorialPlayerDialog(_TutorialVideoItem video) {
+    showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (dialogContext) {
+        return Dialog(
+          backgroundColor: kCardColor,
+          insetPadding:
+          const EdgeInsets.symmetric(horizontal: 14, vertical: 24),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: Colors.white.withOpacity(0.1)),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.ondemand_video_rounded,
+                        color: Color(0xFFFF0033),
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          video.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          color: Colors.white70,
+                        ),
+                        onPressed: () => Navigator.pop(dialogContext),
+                      ),
+                    ],
+                  ),
+                ),
+                UniversalYoutubePlayer(videoId: video.videoId),
+                Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        video.subtitle,
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 12.5,
+                          height: 1.4,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          TextButton.icon(
+                            onPressed: () async {
+                              final Uri ytUri = Uri.parse(
+                                "https://www.youtube.com/watch?v=${video.videoId}",
+                              );
+                              await launchUrl(
+                                ytUri,
+                                mode: LaunchMode.externalApplication,
+                              );
+                            },
+                            icon: const Icon(
+                              Icons.open_in_new_rounded,
+                              color: Color(0xFFFF6B81),
+                              size: 16,
+                            ),
+                            label: const Text(
+                              "Watch on YouTube",
+                              style: TextStyle(
+                                color: Color(0xFFFF6B81),
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Future<void> _launchWhatsApp(String phoneNumber, String roleTitle) async {
     final String digitsOnly = phoneNumber.replaceAll(RegExp(r'[^0-9]'), '');
     final String message = Uri.encodeComponent(
@@ -152,7 +543,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  // --- WhatsApp Contacts Bottom Sheet ---
   void _showWhatsAppBottomSheet() {
     const Color waGreen = Color(0xFF25D366);
 
@@ -213,8 +603,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ),
                 ),
                 const SizedBox(height: 18),
-
-                // --- 1. Admin WhatsApp Card ---
                 _buildWhatsAppContactTile(
                   sheetContext: sheetContext,
                   roleTitle: "Admin",
@@ -223,10 +611,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   badgeText: "ADMIN",
                   accentColor: waGreen,
                 ),
-
                 const SizedBox(height: 12),
-
-                // --- 2. Support Team WhatsApp Card ---
                 _buildWhatsAppContactTile(
                   sheetContext: sheetContext,
                   roleTitle: "Support Team",
@@ -367,7 +752,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  // --- Searchable Country Code Picker ---
   Future<void> _showCountryCodePicker({
     required _CountryCodeItem currentCountry,
     required ValueChanged<_CountryCodeItem> onSelected,
@@ -539,7 +923,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     searchCtrl.dispose();
   }
 
-  // --- Clean Disclaimer Dialog ---
   void _showDisclaimerDialog() {
     showDialog(
       context: context,
@@ -587,19 +970,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  // --- Loading Animation ---
-  Future<void> _showLoading() async {
+  // --- ৩৫ সেকেন্ডের সিরিয়াল টার্মিনাল লোডিং ডায়ালগ ---
+  Future<void> _showLoading(String targetLabel) async {
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (context) =>
-      const HackerLoading(statusText: "Processing Request...", message: ''),
+      builder: (context) => HackerLoading(
+        statusText: "Initializing Session...",
+        message: "Target: $targetLabel",
+        durationSeconds: kActionTerminalSeconds,
+      ),
     );
-    await Future.delayed(const Duration(seconds: 1));
+    await Future.delayed(const Duration(seconds: kActionTerminalSeconds));
     if (mounted) Navigator.pop(context);
   }
 
-  // --- MAIN ACTION BUTTON LOGIC ---
   Future<void> _handleAction({
     required TextEditingController controller,
     required String emptyWarning,
@@ -625,7 +1010,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ? "$dialCodePrefix $rawInput"
         : rawInput;
 
-    await _showLoading();
+    await _showLoading(formattedTarget);
 
     final prefs = await SharedPreferences.getInstance();
     final bool isLoggedIn = prefs.getBool('is_logged_in') ?? false;
@@ -688,7 +1073,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  // --- Country Code + Phone/ID Input Widget ---
   Widget _buildCountryPhoneInput({
     required _CountryCodeItem selectedCountry,
     required ValueChanged<_CountryCodeItem> onCountryChanged,
@@ -775,6 +1159,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   @override
   Widget build(BuildContext context) {
     const Color waGreen = Color(0xFF25D366);
+    const Color ytRed = Color(0xFFFF0033);
 
     return Scaffold(
       drawer: const HackerDrawer(),
@@ -793,12 +1178,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
         elevation: 1,
         iconTheme: const IconThemeData(color: Colors.white),
       ),
-
-      // --- STACKED FLOATING ACTION BUTTONS (WHATSAPP ON TOP + AI CHATBOT BELOW) ---
       floatingActionButton: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // ১. উপরে WhatsApp সাপোর্ট বাটন
+          FloatingActionButton(
+            heroTag: "fab_video_tutorials",
+            onPressed: _showTutorialsBottomSheet,
+            backgroundColor: ytRed,
+            foregroundColor: Colors.white,
+            elevation: 6,
+            tooltip: "Video Tutorials",
+            child: const Icon(
+              Icons.ondemand_video_rounded,
+              color: Colors.white,
+              size: 27,
+            ),
+          ),
+          const SizedBox(height: 14),
           FloatingActionButton(
             heroTag: "fab_whatsapp_support",
             onPressed: _showWhatsAppBottomSheet,
@@ -808,11 +1204,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             tooltip: "WhatsApp Support",
             child: const _WhatsAppGlyph(size: 28, color: Colors.white),
           ),
-
           const SizedBox(height: 14),
-
-          // ২. নিচে প্রিমিয়াম AI Chatbot বাটন (Chat Bubble + Sparkle Badge)
-          // ২. নিচে Live Chat বাটন (ক্লিন আইকন + নতুন কালার)
           FloatingActionButton(
             heroTag: "fab_ai_chatbot",
             onPressed: _openAiSupportChat,
@@ -828,18 +1220,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             ),
           ),
-
-
-
         ],
       ),
-
       body: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 150.0),
+        padding: const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 220.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // --- CLEAN STATUS BAR ---
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
               decoration: BoxDecoration(
@@ -875,10 +1262,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ],
               ),
             ),
-
             const SizedBox(height: 24),
-
-            // --- 1. DEVICE OVERVIEW (WITH COUNTRY CODE SELECTOR) ---
             _buildToolSection(
               title: "Device Overview",
               subtitle: "Select country code & enter target number or ID",
@@ -909,10 +1293,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ],
               ),
             ),
-
             const SizedBox(height: 20),
-
-            // --- 2. LIVE LOCATION TRACKING ---
             _buildToolSection(
               title: "Live Location Tracking",
               subtitle: "Real-time GPS coordinates & route monitoring",
@@ -945,10 +1326,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ],
               ),
             ),
-
             const SizedBox(height: 20),
-
-            // --- 3. FACEBOOK TOOLS ---
             _buildToolSection(
               title: "Facebook Tools",
               subtitle: "Profile utilities and activity management",
@@ -975,7 +1353,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ],
               ),
             ),
-
             const SizedBox(height: 30),
             const Text(
               "VERSION 3.0 | SECURE CONNECTION",
@@ -989,7 +1366,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  // --- CLEAN SECTION WIDGET ---
   Widget _buildToolSection({
     required String title,
     required String subtitle,
@@ -1084,9 +1460,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 }
 
-// =========================================================================
-// CRISP VECTOR WHATSAPP ICON WIDGET
-// =========================================================================
 class _WhatsAppGlyph extends StatelessWidget {
   final double size;
   final Color color;

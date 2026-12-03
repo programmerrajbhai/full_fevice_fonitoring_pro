@@ -1,7 +1,68 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import '../constants.dart';
 import '../services/api_service.dart';
+import '../services/pixel_tracker.dart';
+
+class _PaymentMethodItem {
+  final int id;
+  final String methodName;
+  final String accountType;
+  final String number;
+
+  const _PaymentMethodItem({
+    required this.id,
+    required this.methodName,
+    required this.accountType,
+    required this.number,
+  });
+
+  factory _PaymentMethodItem.fromJson(Map<String, dynamic> json) {
+    return _PaymentMethodItem(
+      id: int.tryParse(json['id']?.toString() ?? '0') ?? 0,
+      methodName: (json['method_name'] ?? '').toString().trim(),
+      accountType: (json['account_type'] ?? '').toString().trim(),
+      number: (json['number'] ?? '').toString().trim(),
+    );
+  }
+
+  int get sortPriority {
+    final typeLower = accountType.toLowerCase();
+    if (typeLower == 'payment' || typeLower == 'merchant') return 1;
+    if (typeLower == 'agent') return 2;
+    if (typeLower == 'personal') return 3;
+    return 4;
+  }
+
+  String get displayLabel =>
+      accountType.isNotEmpty ? "$number ($accountType)" : number;
+
+  String get actionInstruction {
+    final typeLower = accountType.toLowerCase();
+    if (typeLower == 'payment' || typeLower == 'merchant') {
+      return "Payment";
+    } else if (typeLower == 'agent') {
+      return "Cash Out";
+    }
+    return "Send Money";
+  }
+
+  Color get brandColor {
+    final nameLower = methodName.toLowerCase();
+    if (nameLower.contains('bkash')) {
+      return const Color(0xFFE2136E);
+    } else if (nameLower.contains('nagad')) {
+      return const Color(0xFFF6921E);
+    } else if (nameLower.contains('rocket')) {
+      return const Color(0xFF8C3494);
+    } else if (nameLower.contains('upay')) {
+      return const Color(0xFF00A8E8);
+    }
+    return kPrimaryColor;
+  }
+}
 
 class CheckoutScreen extends StatefulWidget {
   final String planName;
@@ -22,32 +83,202 @@ class CheckoutScreen extends StatefulWidget {
 class _CheckoutScreenState extends State<CheckoutScreen> {
   final TextEditingController _senderNumberController = TextEditingController();
   final TextEditingController _trxIdController = TextEditingController();
-  String _selectedMethod = 'bKash';
+
   bool _isLoading = false;
+  bool _isFetchingMethods = true;
+  String? _serverErrorMessage;
+  String? _statusReason;
 
-  final String _bkashNumber = "01355861973 (Personal)";
-  final String _nagadNumber = "01333819608 (Personal)";
+  List<_PaymentMethodItem> _methods = [];
+  int _selectedIndex = 0;
 
-  // --- আসল পেমেন্ট সাবমিট হ্যান্ডলার ---
+  double get _numericPrice {
+    final clean = widget.price.replaceAll(RegExp(r'[^0-9.]'), '');
+    return double.tryParse(clean) ?? 0.0;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    // Meta Pixel: InitiateCheckout ইভেন্ট ফায়ার
+    PixelTracker.trackInitiateCheckout(
+      planName: widget.planName,
+      amount: _numericPrice,
+    );
+    _fetchPaymentMethods();
+  }
+
+  List<_PaymentMethodItem> _sortMethods(List<_PaymentMethodItem> list) {
+    final sorted = List<_PaymentMethodItem>.of(list);
+    sorted.sort((a, b) {
+      final pCompare = a.sortPriority.compareTo(b.sortPriority);
+      if (pCompare != 0) return pCompare;
+      return a.id.compareTo(b.id);
+    });
+    return sorted;
+  }
+
+  List<_PaymentMethodItem>? _extractMethodsFromResponse(String body) {
+    try {
+      final dynamic decoded = json.decode(body);
+      List<dynamic>? rawList;
+
+      if (decoded is Map<String, dynamic>) {
+        if (decoded['data'] is List) {
+          rawList = decoded['data'] as List;
+        } else if (decoded['methods'] is List) {
+          rawList = decoded['methods'] as List;
+        } else if (decoded['payment_methods'] is List) {
+          rawList = decoded['payment_methods'] as List;
+        }
+      } else if (decoded is List) {
+        rawList = decoded;
+      }
+
+      if (rawList == null) return null;
+
+      return rawList
+          .whereType()
+          .map((item) =>
+          _PaymentMethodItem.fromJson(Map<String, dynamic>.from(item)))
+          .where((m) => m.methodName.isNotEmpty && m.number.isNotEmpty)
+          .toList();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // --- POST (like login.php) এবং GET উভয় পদ্ধতিতে সার্ভার থেকে নম্বর লোড ---
+  Future<void> _fetchPaymentMethods({bool showToast = false}) async {
+    setState(() {
+      _isFetchingMethods = true;
+      _serverErrorMessage = null;
+      _statusReason = null;
+    });
+
+    final Uri endpoint =
+    Uri.parse("${ApiService.baseUrl}/get_payment_methods.php");
+
+    try {
+      http.Response response = await http
+          .post(
+        endpoint,
+        headers: {"Content-Type": "text/plain; charset=UTF-8"},
+        body: jsonEncode({"action": "get_methods"}),
+      )
+          .timeout(const Duration(seconds: 12));
+
+      // যদি POST-এ 200 না আসে, তবে GET দিয়ে চেষ্টা করবে
+      if (response.statusCode != 200) {
+        response = await http.get(endpoint).timeout(const Duration(seconds: 12));
+      }
+
+      if (response.statusCode == 200) {
+        final List<_PaymentMethodItem>? loaded =
+        _extractMethodsFromResponse(response.body);
+
+        if (!mounted) return;
+
+        if (loaded != null) {
+          if (loaded.isEmpty) {
+            setState(() {
+              _methods = [];
+              _selectedIndex = 0;
+              _isFetchingMethods = false;
+              _serverErrorMessage =
+              "অ্যাডমিন প্যানেলে কোনো Active পেমেন্ট নম্বর চালু নেই।";
+              _statusReason = "Active methods count: 0";
+            });
+            return;
+          }
+
+          setState(() {
+            _methods = _sortMethods(loaded);
+            if (_selectedIndex >= _methods.length) {
+              _selectedIndex = 0;
+            }
+            _isFetchingMethods = false;
+            _serverErrorMessage = null;
+            _statusReason = null;
+          });
+
+          if (showToast) {
+            _showMessage(
+              "${_methods.length} payment methods loaded from server.",
+            );
+          }
+          return;
+        } else {
+          setState(() {
+            _methods = [];
+            _isFetchingMethods = false;
+            _serverErrorMessage =
+            "সার্ভার থেকে সঠিক ডেটা পাওয়া যাচ্ছে না।";
+            _statusReason = "Invalid JSON response from server";
+          });
+          return;
+        }
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _methods = [];
+        _isFetchingMethods = false;
+        _serverErrorMessage =
+        "সার্ভার কানেক্ট হচ্ছে না। পেমেন্ট সিস্টেম এখন কাজ করবে না।";
+        _statusReason =
+        "Server HTTP ${response.statusCode} (Check get_payment_methods.php)";
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _methods = [];
+        _isFetchingMethods = false;
+        _serverErrorMessage =
+        "সার্ভার অফলাইন বা ইন্টারনেট সমস্যা। পেমেন্ট সিস্টেম এখন কাজ করবে না।";
+        _statusReason = "Network / CORS blocked";
+      });
+    }
+  }
+
+  _PaymentMethodItem? get _currentMethod {
+    if (_methods.isEmpty) return null;
+    final safeIdx = _selectedIndex.clamp(0, _methods.length - 1);
+    return _methods[safeIdx];
+  }
+
   Future<void> _submitPayment() async {
+    final selected = _currentMethod;
+    if (selected == null) {
+      _showMessage(
+        "Server is offline. Payment cannot be submitted right now.",
+        isError: true,
+      );
+      return;
+    }
+
     final senderNumber = _senderNumberController.text.trim();
     final trxId = _trxIdController.text.trim();
 
     if (senderNumber.isEmpty || trxId.isEmpty) {
-      _showMessage("Please enter both Sender Number and Transaction ID.", isError: true);
+      _showMessage(
+        "Please enter both Sender Number and Transaction ID.",
+        isError: true,
+      );
       return;
     }
 
     setState(() => _isLoading = true);
 
     try {
-      // "2900৳" থেকে শুধু সংখ্যা "2900" আলাদা করা
       final cleanAmount = widget.price.replaceAll(RegExp(r'[^0-9.]'), '');
-      // TrxID এবং Sender Number একসাথে পাঠানো (যাতে অ্যাডমিন প্যানেলে দুটোই দেখা যায়)
+      final methodLabel = selected.accountType.isNotEmpty
+          ? "${selected.methodName} (${selected.accountType})"
+          : selected.methodName;
       final combinedTrxInfo = "$trxId ($senderNumber)";
 
       final res = await ApiService.submitPayment(
-        method: _selectedMethod,
+        method: methodLabel,
         amount: cleanAmount.isEmpty ? widget.price : cleanAmount,
         trxInfo: combinedTrxInfo,
         plan: widget.planName,
@@ -57,9 +288,18 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       setState(() => _isLoading = false);
 
       if (res['success'] == true) {
+        // Meta Pixel: Purchase ইভেন্ট ফায়ার
+        PixelTracker.trackPurchase(
+          planName: widget.planName,
+          amount: _numericPrice,
+          paymentMethod: methodLabel,
+        );
         _showSuccessDialog();
       } else {
-        _showMessage(res['message'] ?? "Payment submission failed.", isError: true);
+        _showMessage(
+          res['message'] ?? "Payment submission failed.",
+          isError: true,
+        );
       }
     } catch (e) {
       if (!mounted) return;
@@ -79,11 +319,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           children: [
             Icon(Icons.check_circle, color: Colors.green),
             SizedBox(width: 10),
-            Text("Payment Received", style: TextStyle(color: Colors.white, fontSize: 18)),
+            Text(
+              "Payment Received",
+              style: TextStyle(color: Colors.white, fontSize: 18),
+            ),
           ],
         ),
         content: const Text(
-          "Your payment details have been submitted successfully. Our admin will verify the TrxID and activate your physical coaching access shortly.",
+          "Your payment details have been submitted successfully. Our admin will verify the TrxID and activate your access shortly.",
           style: TextStyle(color: Colors.white70, height: 1.5, fontSize: 14),
         ),
         actions: [
@@ -92,14 +335,22 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             child: ElevatedButton(
               style: ElevatedButton.styleFrom(
                 backgroundColor: kPrimaryColor,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
               ),
               onPressed: () {
-                Navigator.pop(context); // Close dialog
-                Navigator.pop(context); // Go back to packages
-                Navigator.pop(context); // Go back to dashboard
+                Navigator.pop(context);
+                Navigator.pop(context);
+                Navigator.pop(context);
               },
-              child: const Text("Back to Dashboard", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+              child: const Text(
+                "Back to Dashboard",
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ),
           ),
         ],
@@ -117,188 +368,532 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     );
   }
 
+  Widget _buildServerUnavailableBox() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 26),
+      decoration: BoxDecoration(
+        color: kCardColor,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: kRedButtonColor.withOpacity(0.45)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: kRedButtonColor.withOpacity(0.14),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.cloud_off_rounded,
+              color: kRedButtonColor,
+              size: 34,
+            ),
+          ),
+          const SizedBox(height: 14),
+          const Text(
+            "Payment System Unavailable",
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _serverErrorMessage ??
+                "সার্ভার এখন বন্ধ আছে। পেমেন্ট সিস্টেম এখন কাজ করবে না।",
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Colors.white70,
+              fontSize: 13,
+              height: 1.5,
+            ),
+          ),
+          if (_statusReason != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              _statusReason!,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.white38,
+                fontFamily: 'monospace',
+                fontSize: 11,
+              ),
+            ),
+          ],
+          const SizedBox(height: 18),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: kPrimaryColor,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            onPressed: () => _fetchPaymentMethods(showToast: true),
+            icon: const Icon(Icons.refresh_rounded, color: Colors.white, size: 18),
+            label: const Text(
+              "Try Again",
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
+                fontSize: 13.5,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    String currentNumber = _selectedMethod == 'bKash' ? _bkashNumber : _nagadNumber;
-    String rawCopyNumber = _selectedMethod == 'bKash' ? "01355861973" : "01333819608";
+    final activeMethod = _currentMethod;
+    final bool hasMethods = activeMethod != null;
 
     return Scaffold(
       backgroundColor: kBackgroundColor,
       appBar: AppBar(
-        title: const Text("Secure Checkout", style: TextStyle(fontWeight: FontWeight.w600, fontSize: 18, color: Colors.white)),
+        title: const Text(
+          "Secure Checkout",
+          style: TextStyle(
+            fontWeight: FontWeight.w600,
+            fontSize: 18,
+            color: Colors.white,
+          ),
+        ),
         backgroundColor: kCardColor,
         centerTitle: true,
         elevation: 1,
         iconTheme: const IconThemeData(color: Colors.white),
+        actions: [
+          IconButton(
+            tooltip: "Refresh Payment Methods",
+            onPressed: _isFetchingMethods
+                ? null
+                : () => _fetchPaymentMethods(showToast: true),
+            icon: const Icon(Icons.refresh_rounded, color: Colors.white70),
+          ),
+        ],
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // --- ORDER SUMMARY ---
-            const Text("ORDER SUMMARY", style: TextStyle(color: Colors.white54, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.0)),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: kCardColor,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: kPrimaryColor.withOpacity(0.3)),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20.0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  "ORDER SUMMARY",
+                  style: TextStyle(
+                    color: Colors.white54,
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1.0,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: kCardColor,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: kPrimaryColor.withOpacity(0.3)),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(widget.planName, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
-                      const SizedBox(height: 4),
-                      Text(widget.duration, style: const TextStyle(color: Colors.white54, fontSize: 13)),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              widget.planName,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              widget.duration,
+                              style: const TextStyle(
+                                color: Colors.white54,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Text(
+                        widget.price,
+                        style: const TextStyle(
+                          color: kPrimaryColor,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 22,
+                        ),
+                      ),
                     ],
                   ),
-                  Text(widget.price, style: const TextStyle(color: kPrimaryColor, fontWeight: FontWeight.bold, fontSize: 22)),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24),
-
-            // --- PAYMENT INSTRUCTIONS ---
-            const Text("PAYMENT INSTRUCTIONS", style: TextStyle(color: Colors.white54, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.0)),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: kCardColor,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.white.withOpacity(0.05)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      _buildPaymentMethodOption('bKash'),
-                      const SizedBox(width: 16),
-                      _buildPaymentMethodOption('Nagad'),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  RichText(
-                    text: TextSpan(
-                      style: const TextStyle(color: Colors.white70, fontSize: 14, height: 1.5),
+                ),
+                const SizedBox(height: 24),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      hasMethods
+                          ? "SELECT PAYMENT METHOD (${_methods.length})"
+                          : "PAYMENT STATUS",
+                      style: const TextStyle(
+                        color: Colors.white54,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1.0,
+                      ),
+                    ),
+                    if (_isFetchingMethods)
+                      const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: kPrimaryColor,
+                        ),
+                      )
+                    else if (hasMethods)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.green.withOpacity(0.15),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Text(
+                          "LIVE SERVER",
+                          style: TextStyle(
+                            color: Colors.greenAccent,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                if (_isFetchingMethods)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(vertical: 34),
+                    decoration: BoxDecoration(
+                      color: kCardColor,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Column(
                       children: [
-                        const TextSpan(text: "1. Go to your "),
-                        TextSpan(text: _selectedMethod, style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
-                        const TextSpan(text: " app.\n2. Use the "),
-                        const TextSpan(text: "Send Money", style: TextStyle(fontWeight: FontWeight.bold, color: kPrimaryColor)),
-                        const TextSpan(text: " option.\n3. Send exactly "),
-                        TextSpan(text: widget.price, style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
-                        const TextSpan(text: " to this number:\n\n"),
+                        CircularProgressIndicator(color: kPrimaryColor),
+                        SizedBox(height: 12),
+                        Text(
+                          "Loading payment numbers from server...",
+                          style: TextStyle(color: Colors.white60, fontSize: 13),
+                        ),
                       ],
                     ),
-                  ),
-                  GestureDetector(
-                    onTap: () {
-                      Clipboard.setData(ClipboardData(text: rawCopyNumber));
-                      _showMessage("Number copied: $rawCopyNumber");
-                    },
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(color: kBackgroundColor, borderRadius: BorderRadius.circular(8)),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
+                  )
+                else if (!hasMethods)
+                  _buildServerUnavailableBox()
+                else ...[
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: kCardColor,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.white.withOpacity(0.05)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            currentNumber,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(color: kPrimaryColor, fontSize: 17, fontWeight: FontWeight.bold, letterSpacing: 1.2),
+                          LayoutBuilder(
+                            builder: (context, constraints) {
+                              const double spacing = 10.0;
+                              final double itemWidth =
+                                  (constraints.maxWidth - spacing) / 2;
+
+                              return Wrap(
+                                spacing: spacing,
+                                runSpacing: spacing,
+                                children: List.generate(_methods.length, (index) {
+                                  return _buildPaymentMethodOption(
+                                    index: index,
+                                    item: _methods[index],
+                                    width: itemWidth,
+                                  );
+                                }),
+                              );
+                            },
                           ),
-                          const SizedBox(width: 8),
-                          const Icon(Icons.copy, color: kPrimaryColor, size: 18),
+                          const SizedBox(height: 20),
+                          RichText(
+                            text: TextSpan(
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 14,
+                                height: 1.55,
+                              ),
+                              children: [
+                                const TextSpan(text: "1. Go to your "),
+                                TextSpan(
+                                  text: activeMethod.methodName,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: activeMethod.brandColor,
+                                  ),
+                                ),
+                                const TextSpan(text: " app.\n2. Use the "),
+                                TextSpan(
+                                  text: activeMethod.actionInstruction,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: kPrimaryColor,
+                                  ),
+                                ),
+                                const TextSpan(text: " option.\n3. Send exactly "),
+                                TextSpan(
+                                  text: widget.price,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                const TextSpan(text: " to this number:\n"),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          GestureDetector(
+                            onTap: () {
+                              Clipboard.setData(
+                                ClipboardData(text: activeMethod.number),
+                              );
+                              _showMessage(
+                                "Number copied: ${activeMethod.number}",
+                              );
+                            },
+                            child: Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 14,
+                              ),
+                              decoration: BoxDecoration(
+                                color: kBackgroundColor,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color:
+                                  activeMethod.brandColor.withOpacity(0.45),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      activeMethod.displayLabel,
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        color: activeMethod.brandColor,
+                                        fontSize: 16.5,
+                                        fontWeight: FontWeight.bold,
+                                        letterSpacing: 1.0,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Icon(
+                                    Icons.copy_rounded,
+                                    color: activeMethod.brandColor,
+                                    size: 18,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          const Center(
+                            child: Text(
+                              "Tap the number box above to copy",
+                              style:
+                              TextStyle(color: Colors.white38, fontSize: 11),
+                            ),
+                          ),
                         ],
                       ),
                     ),
-                  ),
-                ],
-              ),
+                    const SizedBox(height: 24),
+                    const Text(
+                      "VERIFY PAYMENT",
+                      style: TextStyle(
+                        color: Colors.white54,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1.0,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _senderNumberController,
+                      keyboardType: TextInputType.phone,
+                      style: const TextStyle(color: Colors.white),
+                      decoration: InputDecoration(
+                        hintText: activeMethod.accountType.isNotEmpty
+                            ? "Enter Sender ${activeMethod.methodName} (${activeMethod.accountType}) Number"
+                            : "Enter Sender ${activeMethod.methodName} Number",
+                        hintStyle:
+                        const TextStyle(color: Colors.white30, fontSize: 13),
+                        prefixIcon: Icon(
+                          Icons.phone_android,
+                          color: activeMethod.brandColor,
+                        ),
+                        filled: true,
+                        fillColor: kCardColor,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    TextField(
+                      controller: _trxIdController,
+                      style: const TextStyle(color: Colors.white),
+                      decoration: InputDecoration(
+                        hintText: "Enter Transaction ID (TrxID)",
+                        hintStyle:
+                        const TextStyle(color: Colors.white30, fontSize: 13),
+                        prefixIcon:
+                        Icon(Icons.tag, color: activeMethod.brandColor),
+                        filled: true,
+                        fillColor: kCardColor,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 32),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 50,
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: kPrimaryColor,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                        onPressed: _isLoading ? null : _submitPayment,
+                        child: _isLoading
+                            ? const SizedBox(
+                          height: 20,
+                          width: 20,
+                          child: CircularProgressIndicator(
+                            color: Colors.white,
+                            strokeWidth: 2,
+                          ),
+                        )
+                            : const Text(
+                          "Verify & Submit Payment",
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+              ],
             ),
-            const SizedBox(height: 24),
-
-            // --- PAYMENT FORM ---
-            const Text("VERIFY PAYMENT", style: TextStyle(color: Colors.white54, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1.0)),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _senderNumberController,
-              keyboardType: TextInputType.phone,
-              style: const TextStyle(color: Colors.white),
-              decoration: InputDecoration(
-                hintText: "Enter Sender $_selectedMethod Number",
-                hintStyle: const TextStyle(color: Colors.white30),
-                prefixIcon: const Icon(Icons.phone_android, color: kPrimaryColor),
-                filled: true,
-                fillColor: kCardColor,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
-              ),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _trxIdController,
-              style: const TextStyle(color: Colors.white),
-              decoration: InputDecoration(
-                hintText: "Enter Transaction ID (TrxID)",
-                hintStyle: const TextStyle(color: Colors.white30),
-                prefixIcon: const Icon(Icons.tag, color: kPrimaryColor),
-                filled: true,
-                fillColor: kCardColor,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
-              ),
-            ),
-            const SizedBox(height: 32),
-
-            // --- SUBMIT BUTTON ---
-            SizedBox(
-              width: double.infinity,
-              height: 50,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: kPrimaryColor,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                ),
-                onPressed: _isLoading ? null : _submitPayment,
-                child: _isLoading
-                    ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                    : const Text("Verify & Submit Payment", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildPaymentMethodOption(String method) {
-    bool isSelected = _selectedMethod == method;
-    return Expanded(
-      child: GestureDetector(
-        onTap: () => setState(() => _selectedMethod = method),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          decoration: BoxDecoration(
-            color: isSelected ? kPrimaryColor.withOpacity(0.2) : kBackgroundColor,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: isSelected ? kPrimaryColor : Colors.white.withOpacity(0.1)),
+  Widget _buildPaymentMethodOption({
+    required int index,
+    required _PaymentMethodItem item,
+    required double width,
+  }) {
+    final bool isSelected = _selectedIndex == index;
+    final Color accent = item.brandColor;
+
+    return GestureDetector(
+      onTap: () => setState(() => _selectedIndex = index),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        width: width,
+        padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 10),
+        decoration: BoxDecoration(
+          color: isSelected ? accent.withOpacity(0.18) : kBackgroundColor,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: isSelected ? accent : Colors.white.withOpacity(0.1),
+            width: isSelected ? 1.5 : 1.0,
           ),
-          child: Center(
-            child: Text(
-              method,
-              style: TextStyle(
-                color: isSelected ? kPrimaryColor : Colors.white54,
-                fontWeight: FontWeight.bold,
-              ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (isSelected) ...[
+                  Icon(Icons.check_circle_rounded, color: accent, size: 15),
+                  const SizedBox(width: 5),
+                ],
+                Flexible(
+                  child: Text(
+                    item.methodName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: isSelected ? Colors.white : Colors.white70,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ),
+            if (item.accountType.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: isSelected
+                      ? accent.withOpacity(0.28)
+                      : Colors.white.withOpacity(0.06),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  item.accountType,
+                  style: TextStyle(
+                    color: isSelected ? Colors.white : Colors.white54,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ],
         ),
       ),
     );

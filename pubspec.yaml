@@ -2,7 +2,7 @@ name: security_simulator
 description: "A new Flutter project."
 publish_to: 'none'
 
-version: 1.0.0+3
+version: 1.0.0+5
 
 environment:
   sdk: ">=3.0.0 <4.0.0"
@@ -21,23 +21,18 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
-  # ✅ আইকন জেনারেট করার প্যাকেজ যোগ করা হলো
   flutter_launcher_icons: ^0.14.1
-
-
 
 flutter:
   uses-material-design: true
   assets:
     - assets/images/
     - assets/icon/
-    - assets/icon/app_icon.png
 
   fonts:
     - family: Times New Roman
       fonts:
         - asset: assets/fonts/TimesNewRoman.ttf
-
 
 flutter_launcher_icons:
   android: true

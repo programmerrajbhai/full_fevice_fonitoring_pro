@@ -6,14 +6,30 @@ import '../services/api_service.dart';
 import 'login_screen.dart';
 import 'subscription_screen.dart';
 
+class _PlanQuota {
+  final String deviceLimit;
+  final String dailyDeviceLimit;
+  final String dailyCredit;
+  final double usageRatio;
+  final String badgeLabel;
+
+  const _PlanQuota({
+    required this.deviceLimit,
+    required this.dailyDeviceLimit,
+    required this.dailyCredit,
+    required this.usageRatio,
+    required this.badgeLabel,
+  });
+}
+
 class ProfileScreen extends StatefulWidget {
-  final bool isPremium;
-  final VoidCallback onUpgrade;
+  final bool? isPremium;
+  final VoidCallback? onUpgrade;
 
   const ProfileScreen({
     super.key,
-    required this.isPremium,
-    required this.onUpgrade,
+    this.isPremium,
+    this.onUpgrade,
   });
 
   @override
@@ -21,246 +37,359 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  String username = "FETCHING...";
-  String userId = "---";
-  String phone = "HIDDEN";
-  String joinDate = "--/--/----";
-  String planType = "Basic Access";
-  String planPrice = "0";
-  List<dynamic> accessKeys = [];
+  bool _isLoading = true;
+  bool _obscureKey = true;
 
-  bool isLoading = true;
-  bool isUserLoggedIn = false;
-  bool _showPrimaryKey = false;
+  String _userId = "ECF-0000";
+  String _username = "User";
+  String _phone = "N/A";
+  String _joinedDate = "N/A";
+  late bool _isSubscribed;
+  String _planType = "Basic Access";
+  List<String> _accessKeys = [];
 
   @override
   void initState() {
     super.initState();
-    _checkLoginStatus();
+    _isSubscribed = widget.isPremium ?? false;
+    _loadProfileData();
   }
 
-  Future<void> _checkLoginStatus() async {
+  Future<void> _loadProfileData() async {
+    setState(() => _isLoading = true);
+
     final prefs = await SharedPreferences.getInstance();
-    final bool loggedIn = prefs.getBool('is_logged_in') ?? false;
-    final dynamic storedId = prefs.get('user_id') ?? prefs.get('id');
+    final savedUser = prefs.getString('username') ?? "User";
+    final savedPhone = prefs.getString('phone') ?? "N/A";
+    final savedJoined = prefs.getString('joined_date') ?? "N/A";
+    final savedPlan = prefs.getString('plan_type') ?? "";
+    final savedSub = prefs.getBool('is_subscribed') ?? false;
+    final savedKey = prefs.getString('access_key') ?? "";
+    final rawLocalId = prefs.get('user_id')?.toString() ?? "";
 
+    // প্রথমেই লোকাল স্টোরেজের আসল আইডি ও তথ্য বসিয়ে নেওয়া
     if (mounted) {
       setState(() {
-        isUserLoggedIn = loggedIn;
-        if (storedId != null) {
-          userId = "ECF-$storedId";
+        if (rawLocalId.isNotEmpty) {
+          _userId =
+          rawLocalId.startsWith("ECF-") ? rawLocalId : "ECF-$rawLocalId";
+        }
+        _username = savedUser;
+        _phone = savedPhone;
+        _joinedDate = savedJoined;
+        _isSubscribed = savedSub || (widget.isPremium ?? false);
+        if (savedPlan.isNotEmpty) {
+          _planType = savedPlan;
+        } else if (_isSubscribed) {
+          _planType = "Unlimited Package";
+        }
+        if (savedKey.isNotEmpty && !_accessKeys.contains(savedKey)) {
+          _accessKeys = [savedKey];
         }
       });
+    }
 
-      if (loggedIn) {
-        _fetchProfileData();
-      } else {
+    try {
+      final data = await ApiService.getProfile();
+      if (!mounted) return;
+
+      if (data['success'] == true) {
+        final rawId = data['id']?.toString() ?? rawLocalId;
+        final List<String> serverKeys = (data['access_keys'] is List)
+            ? (data['access_keys'] as List)
+            .map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toList()
+            : [];
+
+        if (serverKeys.isEmpty && savedKey.isNotEmpty) {
+          serverKeys.add(savedKey);
+        }
+
+        final bool serverSub = (data['is_subscribed'] == 1 ||
+            data['is_subscribed'] == true ||
+            data['is_subscribed']?.toString() == '1');
+
+        final String resolvedPlan = (data['plan_type'] ?? '').toString().trim();
+        final bool finalSub = serverSub || (widget.isPremium ?? false);
+        final String finalPlan = resolvedPlan.isNotEmpty
+            ? resolvedPlan
+            : (finalSub ? "Unlimited Package" : "Basic Access");
+
+        final String finalPhone = (data['phone'] ?? savedPhone).toString();
+        final String finalJoined =
+        (data['joined_date'] ?? data['created_at'] ?? savedJoined)
+            .toString();
+
+        // লোকাল ক্যাশ আপডেট রাখা
+        await prefs.setBool('is_subscribed', finalSub);
+        await prefs.setString('plan_type', finalPlan);
+        if (finalPhone != "N/A") await prefs.setString('phone', finalPhone);
+        if (finalJoined != "N/A") {
+          await prefs.setString('joined_date', finalJoined);
+        }
+        if (serverKeys.isNotEmpty) {
+          await prefs.setString('access_key', serverKeys.first);
+        }
+
+        if (!mounted) return;
         setState(() {
-          isLoading = false;
+          if (rawId.isNotEmpty) {
+            _userId = rawId.startsWith("ECF-") ? rawId : "ECF-$rawId";
+          }
+          _username = (data['username'] ?? savedUser).toString();
+          _phone = finalPhone;
+          _joinedDate = finalJoined;
+          _isSubscribed = finalSub;
+          _planType = finalPlan;
+          _accessKeys = serverKeys;
+          _isLoading = false;
         });
+        return;
       }
+    } catch (_) {
+      // অফলাইন থাকলে লোকাল ডেটা দেখাবে
     }
+
+    if (!mounted) return;
+    setState(() {
+      _isLoading = false;
+    });
   }
 
-  Future<void> _fetchProfileData() async {
-    setState(() => isLoading = true);
+  // --- প্যাকেজ অনুযায়ী Device Limit, Daily Device Limit ও Daily Credit নির্ধারণ ---
+  _PlanQuota _resolveQuotaForPlan() {
+    final p = _planType.toLowerCase();
+    final bool hasUnlimitedKeyword = p.contains('unlimited') ||
+        p.contains('lifetime') ||
+        p.contains('ultra') ||
+        p.contains('1 year');
 
-    final data = await ApiService.getProfile();
-
-    if (mounted) {
-      setState(() {
-        if (data['success'] == true) {
-          username = (data['username'] ?? "UNKNOWN").toString().toUpperCase();
-          if (userId == "---") {
-            userId = username;
-          }
-          phone = data['phone']?.toString() ?? "HIDDEN";
-          joinDate = data['joined_date']?.toString() ?? "N/A";
-          planType = data['plan_type']?.toString() ?? "Basic Access";
-          planPrice = data['plan_price']?.toString() ?? "0";
-          accessKeys =
-          (data['access_keys'] is List) ? (data['access_keys'] as List) : [];
-
-          if (data['is_subscribed'] == true && !widget.isPremium) {
-            widget.onUpgrade();
-          }
-        } else {
-          username = "ERROR LOADING";
-        }
-        isLoading = false;
-      });
+    if (!_isSubscribed && !hasUnlimitedKeyword) {
+      return const _PlanQuota(
+        deviceLimit: "1 Device",
+        dailyDeviceLimit: "1 / Day",
+        dailyCredit: "10 CR",
+        usageRatio: 0.25,
+        badgeLabel: "FREE",
+      );
     }
+
+    if (hasUnlimitedKeyword) {
+      return const _PlanQuota(
+        deviceLimit: "Unlimited",
+        dailyDeviceLimit: "100 / Day",
+        dailyCredit: "1,000 CR",
+        usageRatio: 1.0,
+        badgeLabel: "UNLIMITED",
+      );
+    }
+
+    if (p.contains('6 month') || p.contains('advanced') || p.contains('pro')) {
+      return const _PlanQuota(
+        deviceLimit: "10 Devices",
+        dailyDeviceLimit: "30 / Day",
+        dailyCredit: "500 CR",
+        usageRatio: 0.85,
+        badgeLabel: "VIP",
+      );
+    }
+
+    if (p.contains('3 month') || p.contains('standard')) {
+      return const _PlanQuota(
+        deviceLimit: "5 Devices",
+        dailyDeviceLimit: "15 / Day",
+        dailyCredit: "300 CR",
+        usageRatio: 0.65,
+        badgeLabel: "PRO",
+      );
+    }
+
+    // 1 Month বা অন্যান্য অ্যাক্টিভ সাবস্ক্রিপশন
+    return const _PlanQuota(
+      deviceLimit: "3 Devices",
+      dailyDeviceLimit: "5 / Day",
+      dailyCredit: "100 CR",
+      usageRatio: 0.50,
+      badgeLabel: "ACTIVE",
+    );
   }
 
-  void _copyValue(String label, String value) {
+  void _copyText(String value, String label) {
+    if (value.isEmpty || value == "N/A" || value == "Not Assigned") return;
     Clipboard.setData(ClipboardData(text: value));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text("$label copied: $value"),
-        backgroundColor: const Color(0xFF10B981),
+        content: Text("$label copied to clipboard!"),
+        backgroundColor: const Color(0xFF16A34A),
         behavior: SnackBarBehavior.floating,
-        duration: const Duration(milliseconds: 1200),
+        duration: const Duration(seconds: 1),
       ),
     );
   }
 
-  void _showAccessKeysDialog() {
+  void _showQuotaDetailsModal(_PlanQuota quota) {
     const Color neonGreen = Color(0xFF22C55E);
 
-    showDialog(
+    showModalBottomSheet(
       context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF0B131E),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: neonGreen.withOpacity(0.45)),
-        ),
-        title: const Row(
-          children: [
-            Icon(Icons.vpn_key_rounded, color: neonGreen),
-            SizedBox(width: 10),
-            Text(
-              "ACCESS VAULT",
-              style: TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.bold,
-                fontSize: 17,
-              ),
-            ),
-          ],
-        ),
-        content: SizedBox(
-          width: double.maxFinite,
+      backgroundColor: const Color(0xFF0E1714),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                padding: const EdgeInsets.all(12),
+                width: 42,
+                height: 4,
                 decoration: BoxDecoration(
-                  color: const Color(0xFF060B12),
-                  border: Border.all(color: neonGreen.withOpacity(0.25)),
-                  borderRadius: BorderRadius.circular(10),
+                  color: Colors.white24,
+                  borderRadius: BorderRadius.circular(4),
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          "ACTIVE PLAN",
-                          style: TextStyle(color: Colors.white54, fontSize: 10),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          planType,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
+              ),
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(
+                    Icons.analytics_outlined,
+                    color: neonGreen,
+                    size: 22,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    "$_planType Limits",
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
                     ),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        const Text(
-                          "PLAN VALUE",
-                          style: TextStyle(color: Colors.white54, fontSize: 10),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          "৳$planPrice",
-                          style: const TextStyle(
-                            color: neonGreen,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                "Allocated quota based on your active subscription package",
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white60, fontSize: 12),
               ),
               const SizedBox(height: 18),
-              const Text(
-                "VERIFIED ACCESS KEYS:",
-                style: TextStyle(
-                  color: Colors.white70,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 11.5,
-                  letterSpacing: 0.6,
-                ),
+              _buildModalQuotaTile(
+                icon: Icons.devices_other_rounded,
+                title: "Total Device Limit",
+                subtitle: "Maximum target devices supported under this plan",
+                value: quota.deviceLimit,
               ),
-              const Divider(color: Colors.white10),
-              accessKeys.isEmpty
-                  ? const Padding(
-                padding: EdgeInsets.symmetric(vertical: 20.0),
-                child: Center(
-                  child: Text(
-                    "No Access Keys Found.\nUpgrade Plan to Unlock.",
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: kRedButtonColor),
+              const SizedBox(height: 10),
+              _buildModalQuotaTile(
+                icon: Icons.today_rounded,
+                title: "Daily Device Limit",
+                subtitle: "Maximum device sessions allowed per 24 hours",
+                value: quota.dailyDeviceLimit,
+              ),
+              const SizedBox(height: 10),
+              _buildModalQuotaTile(
+                icon: Icons.bolt_rounded,
+                title: "Daily Credit",
+                subtitle: "Auto-refills every 24 hours at 12:00 AM",
+                value: quota.dailyCredit,
+              ),
+              const SizedBox(height: 18),
+              if (!_isSubscribed)
+                SizedBox(
+                  width: double.infinity,
+                  height: 46,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: neonGreen,
+                      foregroundColor: Colors.black,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      if (widget.onUpgrade != null) {
+                        widget.onUpgrade!();
+                      } else {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const SubscriptionScreen(),
+                          ),
+                        );
+                      }
+                    },
+                    child: const Text(
+                      "Upgrade Package for Higher Limits",
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
                   ),
                 ),
-              )
-                  : SizedBox(
-                height: 190,
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  itemCount: accessKeys.length,
-                  itemBuilder: (context, index) {
-                    final keyStr = accessKeys[index].toString();
-                    return Container(
-                      margin: const EdgeInsets.symmetric(vertical: 5),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF060B12),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: neonGreen.withOpacity(0.35),
-                        ),
-                      ),
-                      child: ListTile(
-                        dense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                        ),
-                        title: Text(
-                          keyStr,
-                          style: const TextStyle(
-                            color: neonGreen,
-                            fontFamily: 'monospace',
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
-                          ),
-                        ),
-                        trailing: IconButton(
-                          icon: const Icon(
-                            Icons.copy_rounded,
-                            color: Colors.white70,
-                            size: 18,
-                          ),
-                          onPressed: () =>
-                              _copyValue("Access Key", keyStr),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
             ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text(
-              "CLOSE",
-              style: TextStyle(
-                color: Colors.white70,
-                fontWeight: FontWeight.bold,
-              ),
+      ),
+    );
+  }
+
+  Widget _buildModalQuotaTile({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required String value,
+  }) {
+    const Color neonGreen = Color(0xFF22C55E);
+
+    return Container(
+      padding: const EdgeInsets.all(13),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0A100E),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: neonGreen.withOpacity(0.25)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(9),
+            decoration: BoxDecoration(
+              color: neonGreen.withOpacity(0.14),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, color: neonGreen, size: 20),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: const TextStyle(color: Colors.white54, fontSize: 11),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            value,
+            style: const TextStyle(
+              color: neonGreen,
+              fontSize: 14,
+              fontWeight: FontWeight.bold,
             ),
           ),
         ],
@@ -268,66 +397,139 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  void _navigateToSubscription() async {
-    final result = await Navigator.push(
-      context,
-      MaterialPageRoute(builder: (context) => const SubscriptionScreen()),
+  void _showAccessKeyVault() {
+    const Color neonGreen = Color(0xFF22C55E);
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF0E1714),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 42,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.white24,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+              const SizedBox(height: 16),
+              const Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.vpn_key_rounded, color: neonGreen, size: 22),
+                  SizedBox(width: 8),
+                  Text(
+                    "Access Key Vault",
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              if (_accessKeys.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 18),
+                  child: Text(
+                    "No active access keys assigned yet.",
+                    style: TextStyle(color: Colors.white60, fontSize: 13),
+                  ),
+                )
+              else
+                ..._accessKeys.map(
+                      (keyStr) => Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0A100E),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: neonGreen.withOpacity(0.35)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.key_rounded,
+                          color: neonGreen,
+                          size: 18,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            keyStr,
+                            style: const TextStyle(
+                              color: neonGreen,
+                              fontFamily: 'monospace',
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(
+                            Icons.copy_rounded,
+                            color: Colors.white70,
+                            size: 18,
+                          ),
+                          onPressed: () => _copyText(keyStr, "Access Key"),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
     );
-    if (result == true || result == null) {
-      if (isUserLoggedIn) _fetchProfileData();
-    }
   }
 
-  void _handleLogout() {
+  Future<void> _handleLogout() async {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF0B131E),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: kRedButtonColor.withOpacity(0.45)),
-        ),
-        title: const Row(
-          children: [
-            Icon(Icons.logout_rounded, color: kRedButtonColor),
-            SizedBox(width: 10),
-            Text(
-              "System Logout",
-              style: TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.bold,
-                fontSize: 18,
-              ),
-            ),
-          ],
+      builder: (ctx) => AlertDialog(
+        backgroundColor: kCardColor,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        title: const Text(
+          "System Logout",
+          style: TextStyle(
+            color: Colors.redAccent,
+            fontWeight: FontWeight.bold,
+          ),
         ),
         content: const Text(
-          "Are you sure you want to securely log out from the server?",
-          style: TextStyle(color: Colors.white70, height: 1.5),
+          "Are you sure you want to logout from your account?",
+          style: TextStyle(color: Colors.white70),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(ctx),
             child: const Text("Cancel", style: TextStyle(color: Colors.grey)),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: kRedButtonColor,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
             onPressed: () async {
-              Navigator.pop(context);
+              Navigator.pop(ctx);
               final prefs = await SharedPreferences.getInstance();
               await prefs.clear();
-              if (mounted) {
-                Navigator.pushAndRemoveUntil(
-                  context,
-                  MaterialPageRoute(builder: (_) => const LoginScreen()),
-                      (route) => false,
-                );
-              }
+              if (!mounted) return;
+              Navigator.pushAndRemoveUntil(
+                context,
+                MaterialPageRoute(builder: (_) => const LoginScreen()),
+                    (route) => false,
+              );
             },
             child: const Text(
               "Logout",
@@ -344,42 +546,39 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final bool isVip = widget.isPremium;
+    const Color bgDark = Color(0xFF070D0B);
+    const Color cardSurface = Color(0xFF0E1714);
     const Color neonGreen = Color(0xFF22C55E);
-    const Color cyberDarkBg = Color(0xFF050A10);
-    const Color cyberCardBg = Color(0xFF0A121C);
-    const Color royalPurple = Color(0xFFA855F7);
+    const Color softPurple = Color(0xFFA78BFA);
 
-    final String primaryKeyDisplay = accessKeys.isNotEmpty
-        ? (_showPrimaryKey ? accessKeys.first.toString() : "••••••••••••")
-        : "LOCKED";
-
-    final int keyCount = accessKeys.length;
-    final double creditPercent = isVip ? 1.0 : 0.25;
+    final quota = _resolveQuotaForPlan();
+    final String primaryKey =
+    _accessKeys.isNotEmpty ? _accessKeys.first : "Not Assigned";
 
     return Scaffold(
-      backgroundColor: cyberDarkBg,
+      backgroundColor: bgDark,
       appBar: AppBar(
-        backgroundColor: cyberDarkBg,
+        backgroundColor: bgDark,
         elevation: 0,
-        iconTheme: const IconThemeData(color: Colors.white),
+        automaticallyImplyLeading: false,
         titleSpacing: 16,
         title: Row(
           children: [
             Container(
-              padding: const EdgeInsets.all(7),
+              width: 38,
+              height: 38,
               decoration: BoxDecoration(
-                shape: BoxShape.circle,
                 color: neonGreen.withOpacity(0.12),
+                shape: BoxShape.circle,
                 border: Border.all(color: neonGreen.withOpacity(0.45)),
               ),
               child: const Icon(
                 Icons.person_outline_rounded,
                 color: neonGreen,
-                size: 19,
+                size: 20,
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 12),
             const Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -387,16 +586,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   Text(
                     "My Profile",
                     style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 17,
                       color: Colors.white,
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
                   Text(
                     "Account overview and subscription details",
                     style: TextStyle(
-                      fontSize: 11,
                       color: Colors.white54,
+                      fontSize: 11,
                       fontWeight: FontWeight.normal,
                     ),
                   ),
@@ -407,114 +606,71 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
         actions: [
           IconButton(
-            onPressed: isVip ? _showAccessKeysDialog : _navigateToSubscription,
-            tooltip: "Security Vault",
-            icon: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                const Icon(
-                  Icons.notifications_none_rounded,
-                  color: Colors.white70,
-                  size: 24,
-                ),
-                Positioned(
-                  right: 1,
-                  top: 1,
-                  child: Container(
-                    width: 8,
-                    height: 8,
-                    decoration: const BoxDecoration(
-                      color: Colors.redAccent,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                ),
-              ],
+            tooltip: "Refresh Profile",
+            onPressed: _loadProfileData,
+            icon: const Icon(
+              Icons.refresh_rounded,
+              color: Colors.white70,
+              size: 22,
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.only(right: 14),
+          const Padding(
+            padding: EdgeInsets.only(right: 16),
             child: Icon(
               Icons.verified_user_outlined,
-              color: isVip ? neonGreen : Colors.white54,
-              size: 22,
+              color: neonGreen,
+              size: 21,
             ),
           ),
         ],
       ),
-      body: !isUserLoggedIn && !isLoading
-          ? _buildLoginRequestView()
-          : isLoading
-          ? const Center(
-        child: CircularProgressIndicator(color: neonGreen),
-      )
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator(color: neonGreen))
           : RefreshIndicator(
-        onRefresh: _fetchProfileData,
         color: neonGreen,
-        backgroundColor: cyberCardBg,
+        backgroundColor: cardSurface,
+        onRefresh: _loadProfileData,
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 32),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // =================================================
-              // ১. CYBER HERO PROFILE HEADER
-              // =================================================
+              // =======================================================
+              // ১. TOP HERO USER PROFILE CARD
+              // =======================================================
               Container(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(18),
-                  gradient: LinearGradient(
-                    begin: Alignment.centerLeft,
-                    end: Alignment.centerRight,
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
                     colors: [
-                      neonGreen.withOpacity(0.14),
-                      cyberCardBg,
-                      const Color(0xFF071915),
+                      Color(0xFF132A1E),
+                      Color(0xFF0C1512),
                     ],
                   ),
                   border: Border.all(
-                    color: neonGreen.withOpacity(0.32),
+                    color: neonGreen.withOpacity(0.35),
                   ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: neonGreen.withOpacity(0.08),
-                      blurRadius: 18,
-                      offset: const Offset(0, 6),
-                    ),
-                  ],
                 ),
                 child: Row(
                   children: [
-                    // গ্লোয়িং নিয়ন সার্কেল অ্যাভাটার
                     Container(
-                      width: 84,
-                      height: 84,
                       padding: const EdgeInsets.all(3),
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        border: Border.all(
-                          color: neonGreen,
-                          width: 2.2,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: neonGreen.withOpacity(0.35),
-                            blurRadius: 16,
-                            spreadRadius: 1,
-                          ),
-                        ],
+                        border: Border.all(color: neonGreen, width: 2.2),
                       ),
                       child: const CircleAvatar(
-                        backgroundColor: cyberDarkBg,
+                        radius: 34,
+                        backgroundColor: Color(0xFF0A100E),
                         backgroundImage:
                         AssetImage("assets/images/image1.jpg"),
                       ),
                     ),
-                    const SizedBox(width: 15),
-
-                    // ইউজারনেম + ভেরিফাইড + স্ট্যাটাস
+                    const SizedBox(width: 16),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -523,14 +679,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             children: [
                               Flexible(
                                 child: Text(
-                                  username,
+                                  _username,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
                                     color: Colors.white,
-                                    fontSize: 18,
+                                    fontSize: 20,
                                     fontWeight: FontWeight.bold,
-                                    letterSpacing: 0.4,
                                   ),
                                 ),
                               ),
@@ -538,52 +693,38 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               const Icon(
                                 Icons.verified_rounded,
                                 color: Color(0xFF38BDF8),
-                                size: 18,
+                                size: 19,
                               ),
                             ],
                           ),
                           const SizedBox(height: 6),
-
-                          // প্রিমিয়াম / স্ট্যান্ডার্ড পিল ব্যাজ
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
-                              vertical: 3.5,
+                              vertical: 4,
                             ),
                             decoration: BoxDecoration(
-                              color: (isVip
-                                  ? royalPurple
-                                  : Colors.blueGrey)
-                                  .withOpacity(0.24),
+                              color: softPurple.withOpacity(0.16),
                               borderRadius: BorderRadius.circular(20),
                               border: Border.all(
-                                color: (isVip
-                                    ? royalPurple
-                                    : Colors.blueGrey)
-                                    .withOpacity(0.55),
+                                color: softPurple.withOpacity(0.45),
                               ),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(
-                                  isVip
-                                      ? Icons.workspace_premium_rounded
-                                      : Icons.shield_outlined,
-                                  color: isVip
-                                      ? const Color(0xFFD8B4FE)
-                                      : Colors.white70,
+                                const Icon(
+                                  Icons.workspace_premium_rounded,
+                                  color: softPurple,
                                   size: 13,
                                 ),
                                 const SizedBox(width: 5),
                                 Text(
-                                  isVip
+                                  _isSubscribed
                                       ? "Premium User"
                                       : "Standard User",
-                                  style: TextStyle(
-                                    color: isVip
-                                        ? const Color(0xFFE9D5FF)
-                                        : Colors.white70,
+                                  style: const TextStyle(
+                                    color: Color(0xFFDDD6FE),
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
                                   ),
@@ -591,49 +732,43 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               ],
                             ),
                           ),
-
-                          const SizedBox(height: 7),
-
-                          // Active Account Dot
+                          const SizedBox(height: 8),
                           Row(
                             children: [
                               Icon(
                                 Icons.circle,
-                                color: isVip
+                                color: _isSubscribed
                                     ? neonGreen
-                                    : Colors.amberAccent,
+                                    : Colors.orangeAccent,
                                 size: 8,
                               ),
                               const SizedBox(width: 6),
                               Text(
-                                isVip
+                                _isSubscribed
                                     ? "Active Account"
                                     : "Limited Access",
                                 style: TextStyle(
-                                  color: isVip
+                                  color: _isSubscribed
                                       ? neonGreen
-                                      : Colors.amberAccent,
+                                      : Colors.orangeAccent,
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ],
                           ),
-
                           const SizedBox(height: 4),
-
-                          // Member Since
                           Row(
                             children: [
                               const Icon(
-                                Icons.calendar_today_rounded,
+                                Icons.calendar_today_outlined,
                                 color: Colors.white54,
-                                size: 11.5,
+                                size: 12,
                               ),
-                              const SizedBox(width: 5),
-                              Expanded(
+                              const SizedBox(width: 6),
+                              Flexible(
                                 child: Text(
-                                  "Member Since: $joinDate",
+                                  "Member Since: $_joinedDate",
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
@@ -651,100 +786,67 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ),
 
-              const SizedBox(height: 14),
+              const SizedBox(height: 16),
 
-              // =================================================
-              // ২. ৩টি গ্লোয়িং স্ট্যাটাস কার্ড (DEVICES / CREDIT / LIMIT)
-              // =================================================
+              // =======================================================
+              // ২. THREE PACKAGE-BASED QUOTA BOXES:
+              //    (1) Device Limit | (2) Daily Device Limit | (3) Daily Credit
+              // =======================================================
               Row(
                 children: [
-                  // কার্ড ১: Access Keys / Devices
                   Expanded(
-                    child: _buildStatMiniCard(
-                      icon: Icons.vpn_key_rounded,
-                      title: "Access Keys",
-                      mainValue: "$keyCount / ${isVip ? '∞' : '1'}",
-                      accentColor: neonGreen,
-                      onTap: isVip
-                          ? _showAccessKeysDialog
-                          : _navigateToSubscription,
+                    child: _buildQuotaCard(
+                      icon: Icons.devices_rounded,
+                      title: "Device Limit",
+                      value: quota.deviceLimit,
+                      onTap: () => _showQuotaDetailsModal(quota),
                     ),
                   ),
                   const SizedBox(width: 10),
-
-                  // কার্ড ২: Plan Value / Credit
                   Expanded(
-                    child: _buildStatMiniCard(
-                      icon: Icons.layers_rounded,
-                      title: "Plan Value",
-                      mainValue: "৳$planPrice",
-                      accentColor: neonGreen,
-                      progressValue: creditPercent,
-                      progressLabel: isVip ? "100%" : "25%",
-                      onTap: _navigateToSubscription,
+                    child: _buildQuotaCard(
+                      icon: Icons.today_rounded,
+                      title: "Daily Device Limit",
+                      value: quota.dailyDeviceLimit,
+                      progressRatio: quota.usageRatio,
+                      onTap: () => _showQuotaDetailsModal(quota),
                     ),
                   ),
                   const SizedBox(width: 10),
-
-                  // কার্ড ৩: Clearance Level
                   Expanded(
-                    child: _buildStatMiniCard(
-                      icon: Icons.speed_rounded,
-                      title: "Clearance",
-                      mainValue: isVip ? "VIP" : "FREE",
-                      accentColor:
-                      isVip ? neonGreen : Colors.amberAccent,
-                      onTap: isVip
-                          ? _showAccessKeysDialog
-                          : _navigateToSubscription,
+                    child: _buildQuotaCard(
+                      icon: Icons.bolt_rounded,
+                      title: "Daily Credit",
+                      value: quota.dailyCredit,
+                      onTap: () => _showQuotaDetailsModal(quota),
                     ),
                   ),
                 ],
               ),
 
-              const SizedBox(height: 14),
+              const SizedBox(height: 16),
 
-              // =================================================
-              // ৩. CURRENT PLAN PURPLE GLOW BANNER CARD
-              // =================================================
-              GestureDetector(
-                onTap: isVip
-                    ? _showAccessKeysDialog
-                    : _navigateToSubscription,
+              // =======================================================
+              // ৩. CURRENT PLAN BANNER (TAP TO OPEN ACCESS KEY VAULT)
+              // =======================================================
+              InkWell(
+                onTap: _showAccessKeyVault,
+                borderRadius: BorderRadius.circular(18),
                 child: Container(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(18),
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(16),
-                    gradient: LinearGradient(
+                    borderRadius: BorderRadius.circular(18),
+                    gradient: const LinearGradient(
                       begin: Alignment.centerLeft,
                       end: Alignment.centerRight,
-                      colors: isVip
-                          ? [
-                        neonGreen.withOpacity(0.16),
-                        royalPurple.withOpacity(0.24),
-                        const Color(0xFF1E1035),
-                      ]
-                          : [
-                        const Color(0xFF1F1224),
-                        kRedButtonColor.withOpacity(0.22),
+                      colors: [
+                        Color(0xFF281D45),
+                        Color(0xFF3B1E66),
                       ],
                     ),
                     border: Border.all(
-                      color: isVip
-                          ? royalPurple.withOpacity(0.65)
-                          : kRedButtonColor.withOpacity(0.55),
-                      width: 1.3,
+                      color: softPurple.withOpacity(0.45),
                     ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: (isVip
-                            ? royalPurple
-                            : kRedButtonColor)
-                            .withOpacity(0.16),
-                        blurRadius: 16,
-                        offset: const Offset(0, 5),
-                      ),
-                    ],
                   ),
                   child: Row(
                     children: [
@@ -752,78 +854,55 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         width: 48,
                         height: 48,
                         decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.12),
                           borderRadius: BorderRadius.circular(12),
-                          color: (isVip
-                              ? royalPurple
-                              : kRedButtonColor)
-                              .withOpacity(0.22),
-                          border: Border.all(
-                            color: (isVip
-                                ? royalPurple
-                                : kRedButtonColor)
-                                .withOpacity(0.55),
-                          ),
                         ),
-                        child: Icon(
-                          isVip
-                              ? Icons.workspace_premium_rounded
-                              : Icons.lock_open_rounded,
-                          color: isVip
-                              ? const Color(0xFFD8B4FE)
-                              : Colors.amberAccent,
+                        child: const Icon(
+                          Icons.workspace_premium_outlined,
+                          color: Color(0xFFDDD6FE),
                           size: 26,
                         ),
                       ),
                       const SizedBox(width: 14),
                       Expanded(
                         child: Column(
-                          crossAxisAlignment:
-                          CrossAxisAlignment.start,
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Text(
                               "Current Plan",
                               style: TextStyle(
-                                color: Colors.white60,
+                                color: Colors.white70,
                                 fontSize: 11.5,
                               ),
                             ),
-                            const SizedBox(height: 2),
+                            const SizedBox(height: 3),
                             Text(
-                              planType,
+                              _planType,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 color: Colors.white,
-                                fontSize: 19,
+                                fontSize: 17.5,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
-                            const SizedBox(height: 4),
-                            Row(
+                            const SizedBox(height: 5),
+                            const Row(
                               children: [
                                 Icon(
-                                  isVip
-                                      ? Icons.verified_rounded
-                                      : Icons.bolt_rounded,
-                                  color: isVip
-                                      ? neonGreen
-                                      : Colors.amberAccent,
+                                  Icons.check_circle_rounded,
+                                  color: neonGreen,
                                   size: 13,
                                 ),
-                                const SizedBox(width: 5),
-                                Expanded(
+                                SizedBox(width: 5),
+                                Flexible(
                                   child: Text(
-                                    isVip
-                                        ? "Tap to open Access Key Vault"
-                                        : "Tap here to unlock 50% OFF VIP Plans",
+                                    "Tap to open Access Key Vault",
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      color: isVip
-                                          ? Colors.white70
-                                          : Colors.amberAccent,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w500,
+                                      color: Colors.white70,
+                                      fontSize: 11.5,
                                     ),
                                   ),
                                 ),
@@ -835,35 +914,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
+                          horizontal: 12,
                           vertical: 6,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.black.withOpacity(0.35),
+                          color: Colors.black.withOpacity(0.32),
                           borderRadius: BorderRadius.circular(20),
                           border: Border.all(
-                            color: (isVip
-                                ? royalPurple
-                                : Colors.amberAccent)
-                                .withOpacity(0.6),
+                            color: Colors.amberAccent.withOpacity(0.55),
                           ),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(
+                            const Icon(
                               Icons.star_rounded,
-                              color: isVip
-                                  ? Colors.amberAccent
-                                  : Colors.amber,
+                              color: Colors.amberAccent,
                               size: 14,
                             ),
                             const SizedBox(width: 4),
                             Text(
-                              isVip ? "VIP" : "UPGRADE",
+                              quota.badgeLabel,
                               style: const TextStyle(
                                 color: Colors.white,
-                                fontSize: 10.5,
+                                fontSize: 11,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
@@ -877,116 +951,176 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
               const SizedBox(height: 16),
 
-              // =================================================
-              // ৪. ACCOUNT INFORMATION CARD (WITH COPY & EYE TOGGLE)
-              // =================================================
+              // =======================================================
+              // ৪. ACCOUNT INFORMATION CARD
+              // =======================================================
               Container(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
-                  color: cyberCardBg,
-                  borderRadius: BorderRadius.circular(16),
+                  color: cardSurface,
+                  borderRadius: BorderRadius.circular(18),
                   border: Border.all(
-                    color: neonGreen.withOpacity(0.24),
+                    color: neonGreen.withOpacity(0.28),
                   ),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    const Row(
                       children: [
                         Icon(
                           Icons.info_outline_rounded,
                           color: neonGreen,
-                          size: 18,
+                          size: 19,
                         ),
-                        const SizedBox(width: 8),
-                        const Text(
+                        SizedBox(width: 8),
+                        Text(
                           "Account Information",
                           style: TextStyle(
                             color: Colors.white,
-                            fontSize: 15,
+                            fontSize: 15.5,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    Divider(
-                      height: 1,
-                      color: Colors.white.withOpacity(0.07),
-                    ),
-                    _buildAccountInfoRow(
+                    const SizedBox(height: 16),
+
+                    _buildAccountRow(
                       icon: Icons.person_outline_rounded,
                       label: "User ID",
-                      value: userId,
-                      canCopy: true,
+                      value: _userId,
+                      onCopy: () => _copyText(_userId, "User ID"),
                     ),
-                    _buildAccountInfoRow(
+                    _buildRowDivider(),
+
+                    _buildAccountRow(
                       icon: Icons.badge_outlined,
                       label: "Username",
-                      value: username,
-                      canCopy: true,
+                      value: _username,
+                      onCopy: () => _copyText(_username, "Username"),
                     ),
-                    _buildAccountInfoRow(
+                    _buildRowDivider(),
+
+                    _buildAccountRow(
                       icon: Icons.phone_outlined,
                       label: "Phone Number",
-                      value: phone,
-                      canCopy: phone != "HIDDEN",
+                      value: _phone,
+                      onCopy: () => _copyText(_phone, "Phone Number"),
                     ),
-                    _buildAccountInfoRow(
-                      icon: Icons.layers_outlined,
-                      label: "Access Level",
-                      value: isVip ? "Premium" : "Restricted",
-                      isPill: true,
-                      pillColor:
-                      isVip ? royalPurple : kRedButtonColor,
-                    ),
-                    _buildAccountInfoRow(
-                      icon: Icons.calendar_month_outlined,
-                      label: "Joined Date",
-                      value: joinDate,
-                    ),
-                    _buildAccountInfoRow(
-                      icon: Icons.vpn_key_outlined,
-                      label: "Primary Access Key",
-                      value: primaryKeyDisplay,
-                      isMono: true,
-                      valueColor: isVip ? neonGreen : Colors.white54,
-                      trailingWidget: accessKeys.isNotEmpty
-                          ? Row(
-                        mainAxisSize: MainAxisSize.min,
+                    _buildRowDivider(),
+
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
                         children: [
-                          InkWell(
-                            onTap: () {
-                              setState(() {
-                                _showPrimaryKey =
-                                !_showPrimaryKey;
-                              });
-                            },
-                            child: Icon(
-                              _showPrimaryKey
-                                  ? Icons.visibility_off_outlined
-                                  : Icons.visibility_outlined,
-                              color: neonGreen,
-                              size: 18,
+                          const Icon(
+                            Icons.layers_outlined,
+                            color: Colors.white54,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 12),
+                          const Text(
+                            "Access Level",
+                            style: TextStyle(
+                              color: Colors.white70,
+                              fontSize: 13.5,
                             ),
                           ),
-                          const SizedBox(width: 10),
-                          InkWell(
-                            onTap: () => _copyValue(
-                              "Access Key",
-                              accessKeys.first.toString(),
+                          const Spacer(),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 4,
                             ),
-                            child: const Icon(
-                              Icons.copy_rounded,
-                              color: Colors.white54,
-                              size: 16,
+                            decoration: BoxDecoration(
+                              color: softPurple.withOpacity(0.16),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: softPurple.withOpacity(0.5),
+                              ),
+                            ),
+                            child: Text(
+                              _isSubscribed ? "Premium" : "Basic",
+                              style: const TextStyle(
+                                color: Color(0xFFDDD6FE),
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
                         ],
-                      )
-                          : null,
-                      isLast: true,
+                      ),
+                    ),
+                    _buildRowDivider(),
+
+                    _buildAccountRow(
+                      icon: Icons.calendar_month_outlined,
+                      label: "Joined Date",
+                      value: _joinedDate,
+                    ),
+                    _buildRowDivider(),
+
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.vpn_key_outlined,
+                            color: Colors.white54,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 12),
+                          const Text(
+                            "Primary Access Key",
+                            style: TextStyle(
+                              color: Colors.white70,
+                              fontSize: 13.5,
+                            ),
+                          ),
+                          const Spacer(),
+                          Flexible(
+                            child: Text(
+                              _obscureKey && primaryKey != "Not Assigned"
+                                  ? "••••••••••"
+                                  : primaryKey,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: neonGreen,
+                                fontFamily: 'monospace',
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          if (primaryKey != "Not Assigned") ...[
+                            const SizedBox(width: 8),
+                            InkWell(
+                              onTap: () => setState(
+                                    () => _obscureKey = !_obscureKey,
+                              ),
+                              child: Icon(
+                                _obscureKey
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                                color: neonGreen,
+                                size: 18,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            InkWell(
+                              onTap: () =>
+                                  _copyText(primaryKey, "Access Key"),
+                              child: const Icon(
+                                Icons.copy_rounded,
+                                color: Colors.white60,
+                                size: 17,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -994,36 +1128,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
               const SizedBox(height: 18),
 
-              // =================================================
-              // ৫. SYSTEM LOGOUT BUTTON (RED BORDER GLOW)
-              // =================================================
+              // =======================================================
+              // ৫. SYSTEM LOGOUT BUTTON
+              // =======================================================
               SizedBox(
                 height: 52,
                 child: OutlinedButton.icon(
                   onPressed: _handleLogout,
                   style: OutlinedButton.styleFrom(
-                    backgroundColor:
-                    kRedButtonColor.withOpacity(0.12),
+                    backgroundColor: const Color(0xFF1F1114),
+                    foregroundColor: const Color(0xFFF87171),
                     side: BorderSide(
-                      color: kRedButtonColor.withOpacity(0.65),
-                      width: 1.3,
+                      color: Colors.redAccent.withOpacity(0.55),
+                      width: 1.2,
                     ),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),
                     ),
                   ),
-                  icon: const Icon(
-                    Icons.logout_rounded,
-                    color: Color(0xFFF87171),
-                    size: 20,
-                  ),
+                  icon: const Icon(Icons.logout_rounded, size: 20),
                   label: const Text(
                     "System Logout",
                     style: TextStyle(
-                      color: Color(0xFFF87171),
-                      fontWeight: FontWeight.bold,
                       fontSize: 15,
-                      letterSpacing: 0.4,
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
                 ),
@@ -1035,30 +1163,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Widget _buildStatMiniCard({
+  Widget _buildQuotaCard({
     required IconData icon,
     required String title,
-    required String mainValue,
-    required Color accentColor,
-    double? progressValue,
-    String? progressLabel,
-    VoidCallback? onTap,
+    required String value,
+    double? progressRatio,
+    required VoidCallback onTap,
   }) {
-    return GestureDetector(
+    const Color cardSurface = Color(0xFF0E1714);
+    const Color neonGreen = Color(0xFF22C55E);
+
+    return InkWell(
       onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
       child: Container(
-        padding: const EdgeInsets.all(11),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 13),
         decoration: BoxDecoration(
-          color: const Color(0xFF0A121C),
+          color: cardSurface,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: accentColor.withOpacity(0.32)),
-          boxShadow: [
-            BoxShadow(
-              color: accentColor.withOpacity(0.06),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
-            ),
-          ],
+          border: Border.all(
+            color: neonGreen.withOpacity(0.28),
+          ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1068,10 +1193,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 Container(
                   padding: const EdgeInsets.all(5),
                   decoration: BoxDecoration(
-                    color: accentColor.withOpacity(0.14),
+                    color: neonGreen.withOpacity(0.14),
                     borderRadius: BorderRadius.circular(7),
                   ),
-                  child: Icon(icon, color: accentColor, size: 15),
+                  child: Icon(icon, color: neonGreen, size: 14),
                 ),
                 const SizedBox(width: 6),
                 Expanded(
@@ -1088,18 +1213,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Flexible(
                   child: Text(
-                    mainValue,
+                    value,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: accentColor,
-                      fontSize: 15,
+                    style: const TextStyle(
+                      color: neonGreen,
+                      fontSize: 14.5,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -1111,31 +1236,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ],
             ),
-            if (progressValue != null) ...[
-              const SizedBox(height: 7),
+            if (progressRatio != null) ...[
+              const SizedBox(height: 8),
               Row(
                 children: [
                   Expanded(
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(4),
                       child: LinearProgressIndicator(
-                        value: progressValue,
-                        minHeight: 4,
+                        value: progressRatio,
+                        minHeight: 3.5,
                         backgroundColor: Colors.white12,
-                        valueColor: AlwaysStoppedAnimation<Color>(accentColor),
+                        valueColor:
+                        const AlwaysStoppedAnimation<Color>(neonGreen),
                       ),
                     ),
                   ),
-                  if (progressLabel != null) ...[
-                    const SizedBox(width: 5),
-                    Text(
-                      progressLabel,
-                      style: const TextStyle(
-                        color: Colors.white60,
-                        fontSize: 9.5,
-                      ),
+                  const SizedBox(width: 5),
+                  Text(
+                    "${(progressRatio * 100).round()}%",
+                    style: const TextStyle(
+                      color: Colors.white54,
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.bold,
                     ),
-                  ],
+                  ),
                 ],
               ),
             ],
@@ -1145,89 +1270,47 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Widget _buildAccountInfoRow({
+  Widget _buildAccountRow({
     required IconData icon,
     required String label,
     required String value,
-    bool canCopy = false,
-    bool isPill = false,
-    bool isMono = false,
-    Color? pillColor,
-    Color valueColor = Colors.white,
-    Widget? trailingWidget,
-    bool isLast = false,
+    VoidCallback? onCopy,
   }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 11),
-      decoration: BoxDecoration(
-        border: isLast
-            ? null
-            : Border(
-          bottom: BorderSide(color: Colors.white.withOpacity(0.05)),
-        ),
-      ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
         children: [
-          Icon(icon, color: Colors.white54, size: 17),
-          const SizedBox(width: 10),
+          Icon(icon, color: Colors.white54, size: 18),
+          const SizedBox(width: 12),
           Text(
             label,
             style: const TextStyle(
               color: Colors.white70,
-              fontSize: 12.5,
+              fontSize: 13.5,
             ),
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: isPill
-                  ? Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 3,
-                ),
-                decoration: BoxDecoration(
-                  color: (pillColor ?? kPrimaryColor).withOpacity(0.2),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: (pillColor ?? kPrimaryColor).withOpacity(0.6),
-                  ),
-                ),
-                child: Text(
-                  value,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              )
-                  : Text(
-                value,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.end,
-                style: TextStyle(
-                  color: valueColor,
-                  fontFamily: isMono ? 'monospace' : null,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 13.5,
+                fontWeight: FontWeight.bold,
               ),
             ),
           ),
-          if (trailingWidget != null) ...[
+          if (onCopy != null) ...[
             const SizedBox(width: 10),
-            trailingWidget,
-          ] else if (canCopy) ...[
-            const SizedBox(width: 8),
             InkWell(
-              onTap: () => _copyValue(label, value),
+              onTap: onCopy,
               child: const Icon(
                 Icons.copy_rounded,
-                color: Colors.white54,
-                size: 16,
+                color: Colors.white60,
+                size: 17,
               ),
             ),
           ],
@@ -1236,66 +1319,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Widget _buildLoginRequestView() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(30.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(Icons.lock_outline, size: 80, color: Colors.white24),
-            const SizedBox(height: 20),
-            const Text(
-              "Authentication Required",
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 10),
-            const Text(
-              "You must be logged in to view your profile and manage access settings.",
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: Colors.white54,
-                fontSize: 14,
-                height: 1.5,
-              ),
-            ),
-            const SizedBox(height: 30),
-            SizedBox(
-              width: double.infinity,
-              height: 50,
-              child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: kPrimaryColor,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-                icon: const Icon(Icons.login, color: Colors.white),
-                label: const Text(
-                  "Go to Login",
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => const LoginScreen(),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
+  Widget _buildRowDivider() {
+    return Divider(
+      height: 14,
+      color: Colors.white.withOpacity(0.06),
     );
   }
 }
