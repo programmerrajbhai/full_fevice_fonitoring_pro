@@ -71,13 +71,24 @@ class _RegisterScreenState extends State<RegisterScreen> {
       setState(() => _isLoading = false);
 
       if (response['success'] == true) {
-        // CAPI-তে হ্যাশড ইমেইল ও ফোন পাঠানোর জন্য লোকাল স্টোরেজে সংরক্ষণ
+        final String userId =
+            response['user_id']?.toString() ??
+                response['id']?.toString() ??
+                phone;
+
+        // CAPI-তে হ্যাশড ইমেইল, ফোন ও আইডি পাঠানোর জন্য লোকাল স্টোরেজে সংরক্ষণ
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('email', email);
         await prefs.setString('phone', phone);
+        await prefs.setString('user_id', userId);
 
-        // Meta Pixel: CompleteRegistration ইভেন্ট ফায়ার
-        PixelTracker.trackRegistration(method: "AppSignUp");
+        // Meta Pixel: CompleteRegistration ইভেন্ট ফায়ার (Phone, Email ও External ID সহ)
+        PixelTracker.trackRegistration(
+          phone: phone,
+          email: email,
+          userId: userId,
+          method: "AppSignUp",
+        );
 
         if (!mounted) return;
         _showMessage("Account created successfully! Please sign in.", isError: false);

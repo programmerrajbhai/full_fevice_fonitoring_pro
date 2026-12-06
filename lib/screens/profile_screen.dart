@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../constants.dart';
 import '../services/api_service.dart';
 import 'login_screen.dart';
+import 'register_screen.dart';
 import 'subscription_screen.dart';
 
 class _PlanQuota {
@@ -38,6 +39,7 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   bool _isLoading = true;
+  bool _isLoggedIn = false;
   bool _obscureKey = true;
 
   String _userId = "ECF-0000";
@@ -56,32 +58,53 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _loadProfileData() async {
-    setState(() => _isLoading = true);
+    if (mounted) {
+      setState(() => _isLoading = true);
+    }
 
     final prefs = await SharedPreferences.getInstance();
-    final savedUser = prefs.getString('username') ?? "User";
-    final savedPhone = prefs.getString('phone') ?? "N/A";
-    final savedJoined = prefs.getString('joined_date') ?? "N/A";
-    final savedPlan = prefs.getString('plan_type') ?? "";
-    final savedSub = prefs.getBool('is_subscribed') ?? false;
-    final savedKey = prefs.getString('access_key') ?? "";
-    final rawLocalId = prefs.get('user_id')?.toString() ?? "";
+    final bool isLoggedInFlag = prefs.getBool('is_logged_in') ?? false;
+    final String token =
+    (prefs.getString('token') ?? prefs.getString('auth_token') ?? '').trim();
+    final String savedUser = (prefs.getString('username') ?? '').trim();
+    final String savedPhone = (prefs.getString('phone') ?? 'N/A').trim();
+    final String savedJoined = (prefs.getString('joined_date') ?? 'N/A').trim();
+    final String savedPlan = (prefs.getString('plan_type') ?? '').trim();
+    final bool savedSub = prefs.getBool('is_subscribed') ?? false;
+    final String savedKey = (prefs.getString('access_key') ?? '').trim();
+    final String rawLocalId = (prefs.get('user_id')?.toString() ?? '').trim();
+
+    // লগইন করা আছে কি না যাচাই (শুধু রেজিস্টার করে লগইন না করলে গেস্ট দেখাবে)
+    final bool hasLocalSession =
+        isLoggedInFlag || token.isNotEmpty || savedUser.isNotEmpty;
+
+    if (!hasLocalSession) {
+      if (!mounted) return;
+      setState(() {
+        _isLoggedIn = false;
+        _isLoading = false;
+      });
+      return;
+    }
 
     // প্রথমেই লোকাল স্টোরেজের আসল আইডি ও তথ্য বসিয়ে নেওয়া
     if (mounted) {
       setState(() {
+        _isLoggedIn = true;
         if (rawLocalId.isNotEmpty) {
           _userId =
           rawLocalId.startsWith("ECF-") ? rawLocalId : "ECF-$rawLocalId";
         }
-        _username = savedUser;
-        _phone = savedPhone;
-        _joinedDate = savedJoined;
+        _username = savedUser.isNotEmpty ? savedUser : "User";
+        _phone = savedPhone.isNotEmpty ? savedPhone : "N/A";
+        _joinedDate = savedJoined.isNotEmpty ? savedJoined : "N/A";
         _isSubscribed = savedSub || (widget.isPremium ?? false);
         if (savedPlan.isNotEmpty) {
           _planType = savedPlan;
         } else if (_isSubscribed) {
           _planType = "Unlimited Package";
+        } else {
+          _planType = "Basic Access";
         }
         if (savedKey.isNotEmpty && !_accessKeys.contains(savedKey)) {
           _accessKeys = [savedKey];
@@ -134,10 +157,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
         if (!mounted) return;
         setState(() {
+          _isLoggedIn = true;
           if (rawId.isNotEmpty) {
             _userId = rawId.startsWith("ECF-") ? rawId : "ECF-$rawId";
           }
-          _username = (data['username'] ?? savedUser).toString();
+          _username = (data['username'] ?? _username).toString();
           _phone = finalPhone;
           _joinedDate = finalJoined;
           _isSubscribed = finalSub;
@@ -146,6 +170,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
           _isLoading = false;
         });
         return;
+      } else {
+        // সার্ভার থেকে সেশন ইনভ্যালিড বা আনঅথরাইজড বললে গেস্ট মোডে পাঠানো
+        final msg = (data['message'] ?? '').toString().toLowerCase();
+        if (msg.contains('unauthorized') ||
+            msg.contains('not logged') ||
+            msg.contains('invalid token') ||
+            msg.contains('user not found')) {
+          await _clearUserSessionOnly(prefs);
+          if (!mounted) return;
+          setState(() {
+            _isLoggedIn = false;
+            _isLoading = false;
+          });
+          return;
+        }
       }
     } catch (_) {
       // অফলাইন থাকলে লোকাল ডেটা দেখাবে
@@ -155,6 +194,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
     setState(() {
       _isLoading = false;
     });
+  }
+
+  /// লগআউটের সময় শুধু ইউজার সেশন মুছবে, pixel_first_install_sent নিরাপদ থাকবে
+  Future<void> _clearUserSessionOnly(SharedPreferences prefs) async {
+    const sessionKeys = [
+      'is_logged_in',
+      'token',
+      'auth_token',
+      'user_id',
+      'username',
+      'phone',
+      'email',
+      'joined_date',
+      'plan_type',
+      'is_subscribed',
+      'access_key',
+    ];
+    for (final key in sessionKeys) {
+      await prefs.remove(key);
+    }
   }
 
   // --- প্যাকেজ অনুযায়ী Device Limit, Daily Device Limit ও Daily Credit নির্ধারণ ---
@@ -205,7 +264,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
       );
     }
 
-    // 1 Month বা অন্যান্য অ্যাক্টিভ সাবস্ক্রিপশন
     return const _PlanQuota(
       deviceLimit: "3 Devices",
       dailyDeviceLimit: "5 / Day",
@@ -523,7 +581,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             onPressed: () async {
               Navigator.pop(ctx);
               final prefs = await SharedPreferences.getInstance();
-              await prefs.clear();
+              await _clearUserSessionOnly(prefs);
               if (!mounted) return;
               Navigator.pushAndRemoveUntil(
                 context,
@@ -541,6 +599,295 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  /// লগইন/রেজিস্টার করা না থাকলে এই সুন্দর গেস্ট প্রোফাইল স্ক্রিন দেখাবে
+  Widget _buildGuestProfileView() {
+    const Color cardSurface = Color(0xFF0E1714);
+    const Color neonGreen = Color(0xFF22C55E);
+    const Color softPurple = Color(0xFFA78BFA);
+
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // মেইন হিরো কার্ড
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 28),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(22),
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Color(0xFF132A1E),
+                    Color(0xFF0C1512),
+                  ],
+                ),
+                border: Border.all(
+                  color: neonGreen.withOpacity(0.35),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: neonGreen.withOpacity(0.08),
+                    blurRadius: 24,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
+              ),
+              child: Column(
+                children: [
+                  Container(
+                    width: 82,
+                    height: 82,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: neonGreen.withOpacity(0.12),
+                      border: Border.all(
+                        color: neonGreen.withOpacity(0.6),
+                        width: 2,
+                      ),
+                    ),
+                    child: const Icon(
+                      Icons.lock_person_rounded,
+                      color: neonGreen,
+                      size: 40,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: softPurple.withOpacity(0.15),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: softPurple.withOpacity(0.45),
+                      ),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.shield_outlined,
+                          color: softPurple,
+                          size: 13,
+                        ),
+                        SizedBox(width: 5),
+                        Text(
+                          "GUEST MODE",
+                          style: TextStyle(
+                            color: Color(0xFFDDD6FE),
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 1.0,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    "Sign In to View Profile",
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 21,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    "Login or create a free account to unlock your subscription dashboard, daily credits, and Access Key Vault.",
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white60,
+                      fontSize: 13,
+                      height: 1.5,
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+
+                  // প্রাইমারি Sign In বাটন
+                  SizedBox(
+                    width: double.infinity,
+                    height: 50,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: neonGreen,
+                        foregroundColor: Colors.black,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                      ),
+                      onPressed: () async {
+                        await Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const LoginScreen(),
+                          ),
+                        );
+                        _loadProfileData();
+                      },
+                      icon: const Icon(Icons.login_rounded, size: 20),
+                      label: const Text(
+                        "Sign In to Account",
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // সেকেন্ডারি Create Account বাটন
+                  SizedBox(
+                    width: double.infinity,
+                    height: 50,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: neonGreen,
+                        backgroundColor: neonGreen.withOpacity(0.06),
+                        side: BorderSide(
+                          color: neonGreen.withOpacity(0.55),
+                          width: 1.2,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                      ),
+                      onPressed: () async {
+                        await Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const RegisterScreen(),
+                          ),
+                        );
+                        _loadProfileData();
+                      },
+                      icon: const Icon(Icons.person_add_alt_1_rounded, size: 20),
+                      label: const Text(
+                        "Create New Account",
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 18),
+
+            // লগইন করলে কী কী ফিচার পাওয়া যাবে তার প্রিভিউ কার্ড
+            Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: cardSurface,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: neonGreen.withOpacity(0.22),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(
+                        Icons.auto_awesome_rounded,
+                        color: neonGreen,
+                        size: 18,
+                      ),
+                      SizedBox(width: 8),
+                      Text(
+                        "What You Unlock After Login",
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  _buildGuestFeatureRow(
+                    icon: Icons.workspace_premium_outlined,
+                    title: "Subscription & Plan Status",
+                    subtitle: "Track active packages and upgrade anytime",
+                  ),
+                  const SizedBox(height: 12),
+                  _buildGuestFeatureRow(
+                    icon: Icons.vpn_key_outlined,
+                    title: "Private Access Key Vault",
+                    subtitle: "Securely store and copy your assigned access keys",
+                  ),
+                  const SizedBox(height: 12),
+                  _buildGuestFeatureRow(
+                    icon: Icons.bolt_rounded,
+                    title: "Device Limits & Daily Credits",
+                    subtitle: "Monitor daily device quota and auto-refill credits",
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGuestFeatureRow({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+  }) {
+    const Color neonGreen = Color(0xFF22C55E);
+
+    return Row(
+      children: [
+        Container(
+          padding: const EdgeInsets.all(9),
+          decoration: BoxDecoration(
+            color: neonGreen.withOpacity(0.12),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(icon, color: neonGreen, size: 19),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                style: const TextStyle(
+                  color: Colors.white54,
+                  fontSize: 11.5,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -579,11 +926,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
             ),
             const SizedBox(width: 12),
-            const Expanded(
+            Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
+                  const Text(
                     "My Profile",
                     style: TextStyle(
                       color: Colors.white,
@@ -592,8 +939,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                   ),
                   Text(
-                    "Account overview and subscription details",
-                    style: TextStyle(
+                    _isLoggedIn
+                        ? "Account overview and subscription details"
+                        : "Sign in to manage your account",
+                    style: const TextStyle(
                       color: Colors.white54,
                       fontSize: 11,
                       fontWeight: FontWeight.normal,
@@ -605,27 +954,39 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ],
         ),
         actions: [
-          IconButton(
-            tooltip: "Refresh Profile",
-            onPressed: _loadProfileData,
-            icon: const Icon(
-              Icons.refresh_rounded,
-              color: Colors.white70,
-              size: 22,
+          if (_isLoggedIn) ...[
+            IconButton(
+              tooltip: "Refresh Profile",
+              onPressed: _loadProfileData,
+              icon: const Icon(
+                Icons.refresh_rounded,
+                color: Colors.white70,
+                size: 22,
+              ),
             ),
-          ),
-          const Padding(
-            padding: EdgeInsets.only(right: 16),
-            child: Icon(
-              Icons.verified_user_outlined,
-              color: neonGreen,
-              size: 21,
+            const Padding(
+              padding: EdgeInsets.only(right: 16),
+              child: Icon(
+                Icons.verified_user_outlined,
+                color: neonGreen,
+                size: 21,
+              ),
             ),
-          ),
+          ] else
+            const Padding(
+              padding: EdgeInsets.only(right: 16),
+              child: Icon(
+                Icons.lock_outline_rounded,
+                color: Colors.white54,
+                size: 21,
+              ),
+            ),
         ],
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator(color: neonGreen))
+          : !_isLoggedIn
+          ? _buildGuestProfileView()
           : RefreshIndicator(
         color: neonGreen,
         backgroundColor: cardSurface,
@@ -661,7 +1022,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       padding: const EdgeInsets.all(3),
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        border: Border.all(color: neonGreen, width: 2.2),
+                        border:
+                        Border.all(color: neonGreen, width: 2.2),
                       ),
                       child: const CircleAvatar(
                         radius: 34,
@@ -789,39 +1151,41 @@ class _ProfileScreenState extends State<ProfileScreen> {
               const SizedBox(height: 16),
 
               // =======================================================
-              // ২. THREE PACKAGE-BASED QUOTA BOXES:
-              //    (1) Device Limit | (2) Daily Device Limit | (3) Daily Credit
+              // ২. THREE PACKAGE-BASED QUOTA BOXES (সমান উচ্চতায়)
               // =======================================================
-              Row(
-                children: [
-                  Expanded(
-                    child: _buildQuotaCard(
-                      icon: Icons.devices_rounded,
-                      title: "Device Limit",
-                      value: quota.deviceLimit,
-                      onTap: () => _showQuotaDetailsModal(quota),
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: _buildQuotaCard(
+                        icon: Icons.devices_rounded,
+                        title: "Device Limit",
+                        value: quota.deviceLimit,
+                        onTap: () => _showQuotaDetailsModal(quota),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _buildQuotaCard(
-                      icon: Icons.today_rounded,
-                      title: "Daily Device Limit",
-                      value: quota.dailyDeviceLimit,
-                      progressRatio: quota.usageRatio,
-                      onTap: () => _showQuotaDetailsModal(quota),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _buildQuotaCard(
+                        icon: Icons.today_rounded,
+                        title: "Daily Device Limit",
+                        value: quota.dailyDeviceLimit,
+                        progressRatio: quota.usageRatio,
+                        onTap: () => _showQuotaDetailsModal(quota),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _buildQuotaCard(
-                      icon: Icons.bolt_rounded,
-                      title: "Daily Credit",
-                      value: quota.dailyCredit,
-                      onTap: () => _showQuotaDetailsModal(quota),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _buildQuotaCard(
+                        icon: Icons.bolt_rounded,
+                        title: "Daily Credit",
+                        value: quota.dailyCredit,
+                        onTap: () => _showQuotaDetailsModal(quota),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
 
               const SizedBox(height: 16),
@@ -866,7 +1230,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       const SizedBox(width: 14),
                       Expanded(
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                          crossAxisAlignment:
+                          CrossAxisAlignment.start,
                           children: [
                             const Text(
                               "Current Plan",
@@ -921,7 +1286,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           color: Colors.black.withOpacity(0.32),
                           borderRadius: BorderRadius.circular(20),
                           border: Border.all(
-                            color: Colors.amberAccent.withOpacity(0.55),
+                            color:
+                            Colors.amberAccent.withOpacity(0.55),
                           ),
                         ),
                         child: Row(
@@ -985,7 +1351,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ],
                     ),
                     const SizedBox(height: 16),
-
                     _buildAccountRow(
                       icon: Icons.person_outline_rounded,
                       label: "User ID",
@@ -993,7 +1358,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       onCopy: () => _copyText(_userId, "User ID"),
                     ),
                     _buildRowDivider(),
-
                     _buildAccountRow(
                       icon: Icons.badge_outlined,
                       label: "Username",
@@ -1001,17 +1365,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       onCopy: () => _copyText(_username, "Username"),
                     ),
                     _buildRowDivider(),
-
                     _buildAccountRow(
                       icon: Icons.phone_outlined,
                       label: "Phone Number",
                       value: _phone,
-                      onCopy: () => _copyText(_phone, "Phone Number"),
+                      onCopy: () =>
+                          _copyText(_phone, "Phone Number"),
                     ),
                     _buildRowDivider(),
-
                     Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      padding:
+                      const EdgeInsets.symmetric(vertical: 6),
                       child: Row(
                         children: [
                           const Icon(
@@ -1053,16 +1417,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                     ),
                     _buildRowDivider(),
-
                     _buildAccountRow(
                       icon: Icons.calendar_month_outlined,
                       label: "Joined Date",
                       value: _joinedDate,
                     ),
                     _buildRowDivider(),
-
                     Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      padding:
+                      const EdgeInsets.symmetric(vertical: 6),
                       child: Row(
                         children: [
                           const Icon(
@@ -1081,7 +1444,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           const Spacer(),
                           Flexible(
                             child: Text(
-                              _obscureKey && primaryKey != "Not Assigned"
+                              _obscureKey &&
+                                  primaryKey != "Not Assigned"
                                   ? "••••••••••"
                                   : primaryKey,
                               maxLines: 1,
@@ -1187,6 +1551,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Row(
               children: [
@@ -1214,56 +1579,61 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ],
             ),
             const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Flexible(
-                  child: Text(
-                    value,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: neonGreen,
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-                const Icon(
-                  Icons.chevron_right_rounded,
-                  color: Colors.white38,
-                  size: 16,
-                ),
-              ],
-            ),
-            if (progressRatio != null) ...[
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(4),
-                      child: LinearProgressIndicator(
-                        value: progressRatio,
-                        minHeight: 3.5,
-                        backgroundColor: Colors.white12,
-                        valueColor:
-                        const AlwaysStoppedAnimation<Color>(neonGreen),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        value,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: neonGreen,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 5),
-                  Text(
-                    "${(progressRatio * 100).round()}%",
-                    style: const TextStyle(
-                      color: Colors.white54,
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.bold,
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      color: Colors.white38,
+                      size: 16,
                     ),
+                  ],
+                ),
+                if (progressRatio != null) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: LinearProgressIndicator(
+                            value: progressRatio,
+                            minHeight: 3.5,
+                            backgroundColor: Colors.white12,
+                            valueColor:
+                            const AlwaysStoppedAnimation<Color>(neonGreen),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        "${(progressRatio * 100).round()}%",
+                        style: const TextStyle(
+                          color: Colors.white54,
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
-              ),
-            ],
+              ],
+            ),
           ],
         ),
       ),

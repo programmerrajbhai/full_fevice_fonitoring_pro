@@ -100,7 +100,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   @override
   void initState() {
     super.initState();
-    // Meta Pixel: InitiateCheckout ইভেন্ট ফায়ার
+    // Meta Pixel: InitiateCheckout ইভেন্ট ফায়ার
     PixelTracker.trackInitiateCheckout(
       planName: widget.planName,
       amount: _numericPrice,
@@ -148,7 +148,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
   }
 
-  // --- POST (like login.php) এবং GET উভয় পদ্ধতিতে সার্ভার থেকে নম্বর লোড ---
+  // --- POST (like login.php) এবং GET উভয় পদ্ধতিতে সার্ভার থেকে নম্বর লোড ---
   Future<void> _fetchPaymentMethods({bool showToast = false}) async {
     setState(() {
       _isFetchingMethods = true;
@@ -168,7 +168,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       )
           .timeout(const Duration(seconds: 12));
 
-      // যদি POST-এ 200 না আসে, তবে GET দিয়ে চেষ্টা করবে
+      // যদি POST-এ 200 না আসে, তবে GET দিয়ে চেষ্টা করবে
       if (response.statusCode != 200) {
         response = await http.get(endpoint).timeout(const Duration(seconds: 12));
       }
@@ -213,7 +213,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             _methods = [];
             _isFetchingMethods = false;
             _serverErrorMessage =
-            "সার্ভার থেকে সঠিক ডেটা পাওয়া যাচ্ছে না।";
+            "সার্ভার থেকে সঠিক ডেটা পাওয়া যাচ্ছে না।";
             _statusReason = "Invalid JSON response from server";
           });
           return;
@@ -288,11 +288,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       setState(() => _isLoading = false);
 
       if (res['success'] == true) {
-        // Meta Pixel: Purchase ইভেন্ট ফায়ার
+        // Meta Pixel: Purchase ইভেন্ট ফায়ার (TrxID ও Sender Phone সহ)
         PixelTracker.trackPurchase(
           planName: widget.planName,
           amount: _numericPrice,
           paymentMethod: methodLabel,
+          trxId: trxId,
+          phone: senderNumber,
         );
         _showSuccessDialog();
       } else {

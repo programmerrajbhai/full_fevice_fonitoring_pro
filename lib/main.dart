@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
-import 'screens/splash_screen.dart'; // ইম্পোর্ট করুন
+import 'screens/splash_screen.dart';
+import 'services/pixel_tracker.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  PixelTracker.trackFirstInstall();
   runApp(const MyApp());
 }
 
@@ -12,13 +15,9 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'Full Device Monitoring Pro', // নাম পরিবর্তন করা হয়েছে
+      title: 'Full Device Monitoring Pro',
       theme: ThemeData.dark(),
       home: const SplashScreen(),
     );
   }
 }
-
-
-
-
