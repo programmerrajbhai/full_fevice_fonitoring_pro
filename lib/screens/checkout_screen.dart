@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../constants.dart';
 import '../services/api_service.dart';
 import '../services/pixel_tracker.dart';
@@ -88,6 +89,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   bool _isFetchingMethods = true;
   String? _serverErrorMessage;
   String? _statusReason;
+  String _profileName = "Registered Student";
 
   List<_PaymentMethodItem> _methods = [];
   int _selectedIndex = 0;
@@ -100,12 +102,33 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   @override
   void initState() {
     super.initState();
-    // Meta Pixel: InitiateCheckout ইভেন্ট ফায়ার
+    _loadProfileName();
     PixelTracker.trackInitiateCheckout(
       planName: widget.planName,
       amount: _numericPrice,
     );
     _fetchPaymentMethods();
+  }
+
+  // প্রোফাইল থেকে অটোমেটিক স্টুডেন্টের নাম লোড করা
+  Future<void> _loadProfileName() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedName = prefs.getString('user_name') ??
+          prefs.getString('name') ??
+          prefs.getString('full_name') ??
+          prefs.getString('username') ??
+          prefs.getString('user_email') ??
+          prefs.getString('email');
+
+      if (savedName != null && savedName.trim().isNotEmpty && mounted) {
+        setState(() {
+          _profileName = savedName.trim();
+        });
+      }
+    } catch (_) {
+      // ডিফল্ট নাম থাকবে
+    }
   }
 
   List<_PaymentMethodItem> _sortMethods(List<_PaymentMethodItem> list) {
@@ -148,7 +171,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
   }
 
-  // --- POST (like login.php) এবং GET উভয় পদ্ধতিতে সার্ভার থেকে নম্বর লোড ---
   Future<void> _fetchPaymentMethods({bool showToast = false}) async {
     setState(() {
       _isFetchingMethods = true;
@@ -168,7 +190,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       )
           .timeout(const Duration(seconds: 12));
 
-      // যদি POST-এ 200 না আসে, তবে GET দিয়ে চেষ্টা করবে
       if (response.statusCode != 200) {
         response = await http.get(endpoint).timeout(const Duration(seconds: 12));
       }
@@ -186,7 +207,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               _selectedIndex = 0;
               _isFetchingMethods = false;
               _serverErrorMessage =
-              "অ্যাডমিন প্যানেলে কোনো Active পেমেন্ট নম্বর চালু নেই।";
+              "No active admission payment accounts are currently available.";
               _statusReason = "Active methods count: 0";
             });
             return;
@@ -204,7 +225,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
           if (showToast) {
             _showMessage(
-              "${_methods.length} payment methods loaded from server.",
+              "${_methods.length} admission payment accounts loaded.",
             );
           }
           return;
@@ -213,7 +234,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             _methods = [];
             _isFetchingMethods = false;
             _serverErrorMessage =
-            "সার্ভার থেকে সঠিক ডেটা পাওয়া যাচ্ছে না।";
+            "Unable to parse admission server response.";
             _statusReason = "Invalid JSON response from server";
           });
           return;
@@ -225,9 +246,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         _methods = [];
         _isFetchingMethods = false;
         _serverErrorMessage =
-        "সার্ভার কানেক্ট হচ্ছে না। পেমেন্ট সিস্টেম এখন কাজ করবে না।";
-        _statusReason =
-        "Server HTTP ${response.statusCode} (Check get_payment_methods.php)";
+        "Admission server is unreachable right now. Please try again.";
+        _statusReason = "Server HTTP ${response.statusCode}";
       });
     } catch (e) {
       if (!mounted) return;
@@ -235,8 +255,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         _methods = [];
         _isFetchingMethods = false;
         _serverErrorMessage =
-        "সার্ভার অফলাইন বা ইন্টারনেট সমস্যা। পেমেন্ট সিস্টেম এখন কাজ করবে না।";
-        _statusReason = "Network / CORS blocked";
+        "Network connection issue. Please check your internet and retry.";
+        _statusReason = "Network / Connection error";
       });
     }
   }
@@ -251,7 +271,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final selected = _currentMethod;
     if (selected == null) {
       _showMessage(
-        "Server is offline. Payment cannot be submitted right now.",
+        "Admission server is offline. Please try again shortly.",
         isError: true,
       );
       return;
@@ -275,6 +295,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       final methodLabel = selected.accountType.isNotEmpty
           ? "${selected.methodName} (${selected.accountType})"
           : selected.methodName;
+
+      // অরিজিনাল API ফরম্যাট রাখা হয়েছে যাতে ব্যাকএন্ডে কোনো এরর না আসে
       final combinedTrxInfo = "$trxId ($senderNumber)";
 
       final res = await ApiService.submitPayment(
@@ -288,7 +310,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       setState(() => _isLoading = false);
 
       if (res['success'] == true) {
-        // Meta Pixel: Purchase ইভেন্ট ফায়ার (TrxID ও Sender Phone সহ)
         PixelTracker.trackPurchase(
           planName: widget.planName,
           amount: _numericPrice,
@@ -299,7 +320,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         _showSuccessDialog();
       } else {
         _showMessage(
-          res['message'] ?? "Payment submission failed.",
+          res['message'] ?? "Admission submission failed.",
           isError: true,
         );
       }
@@ -316,20 +337,22 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       barrierDismissible: false,
       builder: (context) => AlertDialog(
         backgroundColor: kCardColor,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         title: const Row(
           children: [
-            Icon(Icons.check_circle, color: Colors.green),
+            Icon(Icons.verified_rounded, color: Colors.greenAccent),
             SizedBox(width: 10),
-            Text(
-              "Payment Received",
-              style: TextStyle(color: Colors.white, fontSize: 18),
+            Expanded(
+              child: Text(
+                "Offline Course Admission Received",
+                style: TextStyle(color: Colors.white, fontSize: 17),
+              ),
             ),
           ],
         ),
-        content: const Text(
-          "Your payment details have been submitted successfully. Our admin will verify the TrxID and activate your access shortly.",
-          style: TextStyle(color: Colors.white70, height: 1.5, fontSize: 14),
+        content: Text(
+          "Thank you, $_profileName! Your online admission form for the in-person offline training program has been submitted.\n\nOur academic coordinator will verify your TrxID, confirm your offline class schedule, and enable your Training Simulation Lab access shortly.",
+          style: const TextStyle(color: Colors.white70, height: 1.5, fontSize: 13.5),
         ),
         actions: [
           SizedBox(
@@ -338,7 +361,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: kPrimaryColor,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(10),
                 ),
               ),
               onPressed: () {
@@ -347,7 +370,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 Navigator.pop(context);
               },
               child: const Text(
-                "Back to Dashboard",
+                "Return to Training Dashboard",
                 style: TextStyle(
                   color: Colors.white,
                   fontWeight: FontWeight.bold,
@@ -376,7 +399,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 26),
       decoration: BoxDecoration(
         color: kCardColor,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: kRedButtonColor.withOpacity(0.45)),
       ),
       child: Column(
@@ -396,7 +419,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           ),
           const SizedBox(height: 14),
           const Text(
-            "Payment System Unavailable",
+            "Admission Portal Temporarily Offline",
             textAlign: TextAlign.center,
             style: TextStyle(
               color: Colors.white,
@@ -407,7 +430,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           const SizedBox(height: 6),
           Text(
             _serverErrorMessage ??
-                "সার্ভার এখন বন্ধ আছে। পেমেন্ট সিস্টেম এখন কাজ করবে না।",
+                "Unable to connect to the admission server right now.",
             textAlign: TextAlign.center,
             style: const TextStyle(
               color: Colors.white70,
@@ -433,13 +456,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               backgroundColor: kPrimaryColor,
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(10),
               ),
             ),
             onPressed: () => _fetchPaymentMethods(showToast: true),
             icon: const Icon(Icons.refresh_rounded, color: Colors.white, size: 18),
             label: const Text(
-              "Try Again",
+              "Retry Connection",
               style: TextStyle(
                 color: Colors.white,
                 fontWeight: FontWeight.bold,
@@ -461,20 +484,20 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       backgroundColor: kBackgroundColor,
       appBar: AppBar(
         title: const Text(
-          "Secure Checkout",
+          "Course Admission Checkout",
           style: TextStyle(
-            fontWeight: FontWeight.w600,
-            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            fontSize: 17.5,
             color: Colors.white,
           ),
         ),
         backgroundColor: kCardColor,
         centerTitle: true,
-        elevation: 1,
+        elevation: 0,
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [
           IconButton(
-            tooltip: "Refresh Payment Methods",
+            tooltip: "Refresh Admission Accounts",
             onPressed: _isFetchingMethods
                 ? null
                 : () => _fetchPaymentMethods(showToast: true),
@@ -486,12 +509,85 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 560),
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20.0),
+            padding: const EdgeInsets.all(18.0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // 1. Clear Policy & Program Mode Disclosure Card
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [
+                        const Color(0xFF0C4A6E).withOpacity(0.55),
+                        kCardColor,
+                      ],
+                    ),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: const Color(0xFF38BDF8).withOpacity(0.45),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Row(
+                        children: [
+                          Icon(
+                            Icons.school_rounded,
+                            color: Color(0xFF38BDF8),
+                            size: 20,
+                          ),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              "Online Admission for Offline In-Person Course",
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        "This enrollment registers your seat for our physical/in-person classroom training program. Included with admission, students receive companion app simulation access for practical exercises.",
+                        style: TextStyle(
+                          color: Colors.white70,
+                          fontSize: 12,
+                          height: 1.45,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          _infoChip(
+                            Icons.how_to_reg_rounded,
+                            "Online Seat Registration",
+                          ),
+                          _infoChip(
+                            Icons.location_on_outlined,
+                            "Offline Classroom Training",
+                          ),
+                          _infoChip(
+                            Icons.terminal_rounded,
+                            "Companion App Simulation",
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 20),
+
+                // 2. Admission Summary Card (Auto Profile Name সহ)
                 const Text(
-                  "ORDER SUMMARY",
+                  "ADMISSION & PROGRAM SUMMARY",
                   style: TextStyle(
                     color: Colors.white54,
                     fontSize: 11,
@@ -504,54 +600,120 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     color: kCardColor,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: kPrimaryColor.withOpacity(0.3)),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: kPrimaryColor.withOpacity(0.35)),
                   ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                      // Auto-detected Student Profile Row
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF0EA5E9).withOpacity(0.12),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: const Color(0xFF38BDF8).withOpacity(0.3),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              widget.planName,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 16,
-                              ),
+                            const Icon(
+                              Icons.account_circle_rounded,
+                              color: Color(0xFF38BDF8),
+                              size: 16,
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              widget.duration,
-                              style: const TextStyle(
-                                color: Colors.white54,
-                                fontSize: 13,
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                "Applicant Profile: $_profileName",
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
                           ],
                         ),
                       ),
-                      Text(
-                        widget.price,
-                        style: const TextStyle(
-                          color: kPrimaryColor,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 22,
-                        ),
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  widget.planName,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 16,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  widget.duration,
+                                  style: const TextStyle(
+                                    color: Colors.white54,
+                                    fontSize: 12.5,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Text(
+                            widget.price,
+                            style: const TextStyle(
+                              color: Color(0xFF38BDF8),
+                              fontWeight: FontWeight.w800,
+                              fontSize: 22,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const Divider(color: Colors.white12, height: 22),
+                      const Row(
+                        children: [
+                          Icon(
+                            Icons.check_circle_outline_rounded,
+                            color: Color(0xFF4ADE80),
+                            size: 15,
+                          ),
+                          SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              "Includes: Offline In-Person Classes + Educational Simulation Lab Access",
+                              style: TextStyle(
+                                color: Colors.white70,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 24),
+
+                const SizedBox(height: 22),
+
+                // 3. Payment Method Header
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
                       hasMethods
-                          ? "SELECT PAYMENT METHOD (${_methods.length})"
-                          : "PAYMENT STATUS",
+                          ? "ADMISSION FEE PAYMENT METHOD (${_methods.length})"
+                          : "ADMISSION PORTAL STATUS",
                       style: const TextStyle(
                         color: Colors.white54,
                         fontSize: 11,
@@ -579,7 +741,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: const Text(
-                          "LIVE SERVER",
+                          "ADMISSIONS OPEN",
                           style: TextStyle(
                             color: Colors.greenAccent,
                             fontSize: 9.5,
@@ -590,20 +752,21 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   ],
                 ),
                 const SizedBox(height: 10),
+
                 if (_isFetchingMethods)
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(vertical: 34),
                     decoration: BoxDecoration(
                       color: kCardColor,
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(14),
                     ),
                     child: const Column(
                       children: [
                         CircularProgressIndicator(color: kPrimaryColor),
                         SizedBox(height: 12),
                         Text(
-                          "Loading payment numbers from server...",
+                          "Loading admission payment details...",
                           style: TextStyle(color: Colors.white60, fontSize: 13),
                         ),
                       ],
@@ -616,8 +779,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
                         color: kCardColor,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: Colors.white.withOpacity(0.05)),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: Colors.white.withOpacity(0.06)),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -646,11 +809,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                             text: TextSpan(
                               style: const TextStyle(
                                 color: Colors.white70,
-                                fontSize: 14,
+                                fontSize: 13.5,
                                 height: 1.55,
                               ),
                               children: [
-                                const TextSpan(text: "1. Go to your "),
+                                const TextSpan(text: "1. Open your "),
                                 TextSpan(
                                   text: activeMethod.methodName,
                                   style: TextStyle(
@@ -658,7 +821,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                     color: activeMethod.brandColor,
                                   ),
                                 ),
-                                const TextSpan(text: " app.\n2. Use the "),
+                                const TextSpan(text: " app.\n2. Select the "),
                                 TextSpan(
                                   text: activeMethod.actionInstruction,
                                   style: const TextStyle(
@@ -666,7 +829,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                     color: kPrimaryColor,
                                   ),
                                 ),
-                                const TextSpan(text: " option.\n3. Send exactly "),
+                                const TextSpan(
+                                    text: " option.\n3. Send course admission fee "),
                                 TextSpan(
                                   text: widget.price,
                                   style: const TextStyle(
@@ -674,7 +838,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                     color: Colors.white,
                                   ),
                                 ),
-                                const TextSpan(text: " to this number:\n"),
+                                const TextSpan(text: " to this official number:\n"),
                               ],
                             ),
                           ),
@@ -685,7 +849,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                 ClipboardData(text: activeMethod.number),
                               );
                               _showMessage(
-                                "Number copied: ${activeMethod.number}",
+                                "Copied admission number: ${activeMethod.number}",
                               );
                             },
                             child: Container(
@@ -738,9 +902,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 24),
+
+                    const SizedBox(height: 22),
+
+                    // 4. Only Sender Number & TrxID Fields
                     const Text(
-                      "VERIFY PAYMENT",
+                      "FEE PAYMENT VERIFICATION",
                       style: TextStyle(
                         color: Colors.white54,
                         fontSize: 11,
@@ -749,6 +916,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       ),
                     ),
                     const SizedBox(height: 10),
+
                     TextField(
                       controller: _senderNumberController,
                       keyboardType: TextInputType.phone,
@@ -760,48 +928,58 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         hintStyle:
                         const TextStyle(color: Colors.white30, fontSize: 13),
                         prefixIcon: Icon(
-                          Icons.phone_android,
+                          Icons.phone_android_rounded,
                           color: activeMethod.brandColor,
                         ),
                         filled: true,
                         fillColor: kCardColor,
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(12),
                           borderSide: BorderSide.none,
                         ),
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 12),
+
                     TextField(
                       controller: _trxIdController,
                       style: const TextStyle(color: Colors.white),
                       decoration: InputDecoration(
-                        hintText: "Enter Transaction ID (TrxID)",
+                        hintText: "Enter Fee Transaction ID (TrxID)",
                         hintStyle:
                         const TextStyle(color: Colors.white30, fontSize: 13),
                         prefixIcon:
-                        Icon(Icons.tag, color: activeMethod.brandColor),
+                        Icon(Icons.tag_rounded, color: activeMethod.brandColor),
                         filled: true,
                         fillColor: kCardColor,
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(12),
                           borderSide: BorderSide.none,
                         ),
                       ),
                     ),
-                    const SizedBox(height: 32),
+
+                    const SizedBox(height: 26),
+
                     SizedBox(
                       width: double.infinity,
-                      height: 50,
-                      child: ElevatedButton(
+                      height: 52,
+                      child: ElevatedButton.icon(
                         style: ElevatedButton.styleFrom(
                           backgroundColor: kPrimaryColor,
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BorderRadius.circular(12),
                           ),
                         ),
                         onPressed: _isLoading ? null : _submitPayment,
-                        child: _isLoading
+                        icon: _isLoading
+                            ? const SizedBox.shrink()
+                            : const Icon(
+                          Icons.how_to_reg_rounded,
+                          color: Colors.white,
+                          size: 20,
+                        ),
+                        label: _isLoading
                             ? const SizedBox(
                           height: 20,
                           width: 20,
@@ -811,7 +989,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                           ),
                         )
                             : const Text(
-                          "Verify & Submit Payment",
+                          "Complete Offline Course Admission",
                           style: TextStyle(
                             color: Colors.white,
                             fontWeight: FontWeight.bold,
@@ -825,6 +1003,32 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _infoChip(IconData icon, String label) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.06),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.white.withOpacity(0.1)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: const Color(0xFF38BDF8)),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
       ),
     );
   }

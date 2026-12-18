@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../constants.dart';
 import '../services/api_service.dart';
+import 'device_overview_screen.dart';
 import 'subscription_screen.dart';
 import 'verification_screen.dart';
 
@@ -190,18 +191,23 @@ class _InputTokenScreenState extends State<InputTokenScreen> {
       if (isMatch) {
         await prefs.setString('access_key', enteredKey);
         if (mounted) {
+          final Widget nextScreen = widget.serviceKey == 'full_device'
+              ? DeviceOverviewScreen(
+            targetInput: widget.targetInput,
+            accessKey: enteredKey,
+          )
+              : VerificationScreen(
+            serviceKey: widget.serviceKey,
+            targetReference: widget.targetInput,
+            accessKey: enteredKey,
+          );
+
           Navigator.push(
             context,
-            MaterialPageRoute(
-              builder: (_) => VerificationScreen(
-                serviceKey: widget.serviceKey,
-                targetReference: widget.targetInput,
-                accessKey: enteredKey,
-              ),
-            ),
+            MaterialPageRoute(builder: (_) => nextScreen),
           );
         }
-      } else {
+      }else {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text("Invalid or Expired Access Key!"),

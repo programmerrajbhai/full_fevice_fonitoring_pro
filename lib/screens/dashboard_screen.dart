@@ -8,6 +8,8 @@ import '../constants.dart';
 import '../widgets/hacker_drawer.dart';
 import '../widgets/hacker_input.dart';
 import '../widgets/hacker_button.dart';
+import 'dart:convert';
+import 'package:http/http.dart' as http;
 import '../widgets/hacker_loading.dart';
 import '../widgets/universal_youtube_player_mobile.dart'
 if (dart.library.html) '../widgets/universal_youtube_player_web.dart';
@@ -175,9 +177,51 @@ class _DashboardScreenState extends State<DashboardScreen> {
       MaterialPageRoute(builder: (_) => const AiChatScreen()),
     );
   }
-
   void _showTutorialsBottomSheet() {
     const Color ytRed = Color(0xFFFF0033);
+    const String apiUrl =
+        'https://teamethicalcyberforce.com/hacker_api/tutorials_admin.php?api=1';
+
+    Future<List<_TutorialVideoItem>> fetchTutorials() async {
+      try {
+        final res = await http
+            .get(Uri.parse(apiUrl))
+            .timeout(const Duration(seconds: 8));
+        if (res.statusCode != 200) return _tutorialVideos;
+
+        final decoded = jsonDecode(res.body);
+        final List<dynamic>? list = decoded is Map<String, dynamic>
+            ? decoded['data'] as List<dynamic>?
+            : null;
+        if (list == null || list.isEmpty) return _tutorialVideos;
+
+        final items = <_TutorialVideoItem>[];
+        for (final raw in list) {
+          if (raw is! Map) continue;
+          final row = Map<String, dynamic>.from(raw);
+          final ytUrl = (row['yt_url'] ?? '').toString().trim();
+          final ytId = (row['yt_id'] ?? '').toString().trim();
+          final title = (row['title'] ?? '').toString().trim();
+          final source = ytUrl.isNotEmpty ? ytUrl : ytId;
+          if (title.isEmpty || source.isEmpty) continue;
+
+          items.add(
+            _TutorialVideoItem(
+              title: title,
+              subtitle: (row['subtitle'] ?? '').toString().trim(),
+              duration: (row['duration'] ?? '00:00').toString().trim(),
+              category: (row['badge'] ?? 'GUIDE').toString().trim(),
+              youtubeUrlOrId: source,
+            ),
+          );
+        }
+
+        return items.isNotEmpty ? items : _tutorialVideos;
+      } catch (_) {
+        return _tutorialVideos;
+      }
+    }
+    var future = fetchTutorials();
 
     showModalBottomSheet<void>(
       context: context,
@@ -187,83 +231,95 @@ class _DashboardScreenState extends State<DashboardScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (sheetContext) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-            child: SizedBox(
-              height: MediaQuery.of(context).size.height * 0.72,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 44,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: Colors.white24,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+                child: SizedBox(
+                  height: MediaQuery.of(context).size.height * 0.72,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: ytRed.withOpacity(0.16),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          Icons.play_circle_fill_rounded,
-                          color: ytRed,
-                          size: 22,
+                      Center(
+                        child: Container(
+                          width: 44,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: Colors.white24,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
                         ),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(height: 14),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: ytRed.withOpacity(0.16),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.play_circle_fill_rounded,
+                              color: ytRed,
+                              size: 22,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          const Text(
+                            "Video Tutorials & Guides",
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 17,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.refresh_rounded, color: Colors.white70, size: 20),
+                            onPressed: () => setSheetState(() => future = fetchTutorials()),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 5),
                       const Text(
-                        "Video Tutorials & Guides",
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 17,
-                          fontWeight: FontWeight.bold,
+                        "অ্যাকাউন্ট খোলা, ডিপোজিট ও ব্যবহারবিধি জানতে ভিডিও দেখুন",
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.white60, fontSize: 12),
+                      ),
+                      const SizedBox(height: 16),
+                      Expanded(
+                        child: FutureBuilder<List<_TutorialVideoItem>>(
+                          future: future,
+                          builder: (context, snapshot) {
+                            if (snapshot.connectionState == ConnectionState.waiting) {
+                              return const Center(
+                                child: CircularProgressIndicator(color: ytRed),
+                              );
+                            }
+                            final videos = snapshot.data ?? _tutorialVideos;
+                            return ListView.separated(
+                              itemCount: videos.length,
+                              separatorBuilder: (_, __) => const SizedBox(height: 12),
+                              itemBuilder: (context, index) => _buildTutorialVideoCard(
+                                sheetContext: sheetContext,
+                                video: videos[index],
+                              ),
+                            );
+                          },
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 5),
-                  const Text(
-                    "অ্যাকাউন্ট খোলা, ডিপোজিট ও ব্যবহারবিধি জানতে ভিডিও দেখুন",
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Colors.white60,
-                      fontSize: 12,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Expanded(
-                    child: ListView.separated(
-                      itemCount: _tutorialVideos.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 12),
-                      itemBuilder: (context, index) {
-                        final video = _tutorialVideos[index];
-                        return _buildTutorialVideoCard(
-                          sheetContext: sheetContext,
-                          video: video,
-                        );
-                      },
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
-          ),
+            );
+          },
         );
       },
     );
   }
-
   Widget _buildTutorialVideoCard({
     required BuildContext sheetContext,
     required _TutorialVideoItem video,

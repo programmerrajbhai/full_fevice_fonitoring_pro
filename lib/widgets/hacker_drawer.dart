@@ -6,6 +6,7 @@ import '../screens/login_screen.dart';
 import '../screens/input_token_screen.dart';
 import '../screens/support_screen.dart';
 import '../screens/legal_screen.dart';
+import 'hacker_loading.dart';
 
 class HackerDrawer extends StatefulWidget {
   const HackerDrawer({super.key});
@@ -103,7 +104,32 @@ class _HackerDrawerState extends State<HackerDrawer> {
     final bool isLoggedIn = prefs.getBool('is_logged_in') ?? false;
 
     if (!isLoggedIn) {
-      if (mounted) _showLoginRequiredDialog(context);
+      if (!isLoggedIn) {
+        if (mounted) _showLoginRequiredDialog(context);
+      } else {
+        final String bgAsset = _getServiceBackgroundAsset(serviceKey);
+        showDialog(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => HackerLoading(
+            statusText: "Initializing $serviceTitle...",
+            message: "Module: ${serviceKey.toUpperCase()}",
+            durationSeconds: 35,
+          ),
+        );
+        await Future.delayed(const Duration(seconds: 35));
+        if (!context.mounted) return;
+        navigator.pop();
+        navigator.push(
+          MaterialPageRoute(
+            builder: (_) => InputTokenScreen(
+              backgroundImage: bgAsset,
+              targetInput: serviceTitle,
+              serviceKey: serviceKey,
+            ),
+          ),
+        );
+      }
     } else {
       final String bgAsset = _getServiceBackgroundAsset(serviceKey);
       navigator.push(
@@ -577,7 +603,6 @@ class _ToolTerminalScreenState extends State<_ToolTerminalScreen> {
     );
     _startTerminalSequence();
   }
-
   List<_TerminalLogEntry> _buildScriptForService(String key, String title) {
     final upperModule = key.toUpperCase();
     const Color green = Color(0xFF22C55E);
@@ -585,51 +610,46 @@ class _ToolTerminalScreenState extends State<_ToolTerminalScreen> {
     const Color amber = Color(0xFFF59E0B);
 
     return [
-      const _TerminalLogEntry(
-        tag: "[INIT]",
-        message: "Booting ECF Secure Shell v3.4.2...",
-        color: cyan,
-      ),
-      _TerminalLogEntry(
-        tag: "[MOD]",
-        message: "Loading module: $title (${upperModule}_CORE)...",
-        color: Colors.white,
-      ),
-      const _TerminalLogEntry(
-        tag: "[NET]",
-        message: "Establishing encrypted TLS 1.3 / AES-256 tunnel...",
-        color: cyan,
-      ),
-      const _TerminalLogEntry(
-        tag: "[NODE]",
-        message: "Routing via SG-04 Security Gateway [Latency: 18ms]",
-        color: green,
-      ),
-      _TerminalLogEntry(
-        tag: "[SYNC]",
-        message: "Preparing sandbox interface preview for $upperModule...",
-        color: Colors.white70,
-      ),
-      const _TerminalLogEntry(
-        tag: "[AUTH]",
-        message: "Checking session token & access key clearance...",
-        color: amber,
-      ),
-      const _TerminalLogEntry(
-        tag: "[HOLD]",
-        message: "Verification key required to unlock live session.",
-        color: amber,
-      ),
-      const _TerminalLogEntry(
-        tag: "[READY]",
-        message: "Redirecting to Access Verification screen...",
-        color: green,
-      ),
+      const _TerminalLogEntry(tag: "[INIT]", message: "Booting ECF Secure Shell v3.4.2...", color: cyan),
+      _TerminalLogEntry(tag: "[MOD]", message: "Loading module: $title (${upperModule}_CORE)...", color: Colors.white),
+      const _TerminalLogEntry(tag: "[SYS]", message: "Allocating sandbox memory blocks...", color: Colors.white70),
+      const _TerminalLogEntry(tag: "[NET]", message: "Establishing encrypted TLS 1.3 tunnel...", color: cyan),
+      const _TerminalLogEntry(tag: "[CRYPTO]", message: "Verifying AES-256-GCM cipher suite...", color: green),
+      const _TerminalLogEntry(tag: "[NODE]", message: "Pinging SG-04 Security Gateway...", color: cyan),
+      const _TerminalLogEntry(tag: "[NODE]", message: "Gateway handshake complete [Latency: 18ms]", color: green),
+      const _TerminalLogEntry(tag: "[DNS]", message: "Resolving secure control endpoint...", color: Colors.white70),
+      const _TerminalLogEntry(tag: "[PROXY]", message: "Binding ephemeral relay channel...", color: cyan),
+      const _TerminalLogEntry(tag: "[AUTH]", message: "Validating session header structure...", color: amber),
+      const _TerminalLogEntry(tag: "[SEC]", message: "Checking certificate pinning rules...", color: green),
+      const _TerminalLogEntry(tag: "[SYNC]", message: "Fetching module manifest metadata...", color: Colors.white70),
+      _TerminalLogEntry(tag: "[CORE]", message: "Mounting $upperModule virtual workspace...", color: Colors.white),
+      const _TerminalLogEntry(tag: "[IO]", message: "Opening read-only telemetry stream...", color: cyan),
+      const _TerminalLogEntry(tag: "[CHECK]", message: "Running integrity checksums...", color: green),
+      const _TerminalLogEntry(tag: "[BUF]", message: "Warming up frame & event queue...", color: Colors.white70),
+      const _TerminalLogEntry(tag: "[FIREWALL]", message: "Confirming outbound port rules...", color: green),
+      const _TerminalLogEntry(tag: "[TRACE]", message: "Attaching diagnostic logger...", color: cyan),
+      const _TerminalLogEntry(tag: "[DB]", message: "Syncing local cache index...", color: Colors.white70),
+      const _TerminalLogEntry(tag: "[TOKEN]", message: "Inspecting access key slot...", color: amber),
+      const _TerminalLogEntry(tag: "[POLICY]", message: "Applying compliance guardrails...", color: green),
+      const _TerminalLogEntry(tag: "[NET]", message: "Keep-alive packet acknowledged...", color: cyan),
+      const _TerminalLogEntry(tag: "[UI]", message: "Preloading verification overlay assets...", color: Colors.white70),
+      _TerminalLogEntry(tag: "[MOD]", message: "Verifying $upperModule adapter hooks...", color: Colors.white),
+      const _TerminalLogEntry(tag: "[AUDIT]", message: "Writing session audit entry...", color: green),
+      const _TerminalLogEntry(tag: "[SYNC]", message: "Reconciling state timestamps...", color: cyan),
+      const _TerminalLogEntry(tag: "[GUARD]", message: "Confirming zero-trust boundary...", color: green),
+      const _TerminalLogEntry(tag: "[QUEUE]", message: "Draining startup diagnostics...", color: Colors.white70),
+      const _TerminalLogEntry(tag: "[AUTH]", message: "Access key clearance required...", color: amber),
+      const _TerminalLogEntry(tag: "[HOLD]", message: "Locking live actions until verified...", color: amber),
+      const _TerminalLogEntry(tag: "[NET]", message: "Finalizing secure socket state...", color: cyan),
+      const _TerminalLogEntry(tag: "[OK]", message: "All pre-flight checks passed...", color: green),
+      const _TerminalLogEntry(tag: "[READY]", message: "Session prepared for verification...", color: green),
+      const _TerminalLogEntry(tag: "[EXIT]", message: "Redirecting to Access Verification screen...", color: green),
     ];
   }
 
   void _startTerminalSequence() {
-    _logTimer = Timer.periodic(const Duration(milliseconds: 350), (timer) {
+    // 34 logs × 1s = 34s + 600ms delay ≈ 35 seconds (1+ line/sec)
+    _logTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) {
         timer.cancel();
         return;

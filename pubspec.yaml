@@ -2,7 +2,7 @@ name: security_simulator
 description: "A new Flutter project."
 publish_to: 'none'
 
-version: 1.0.0+7
+version: 1.0.0+8
 
 environment:
   sdk: ">=3.0.0 <4.0.0"
@@ -17,6 +17,7 @@ dependencies:
   youtube_player_flutter: ^9.0.1
   rename: ^3.1.0
   facebook_app_events: ^0.35.0
+  intl: ^0.20.3
 
 dev_dependencies:
   flutter_test:
