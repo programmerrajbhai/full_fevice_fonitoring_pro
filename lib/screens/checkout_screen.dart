@@ -551,43 +551,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        "This enrollment registers your seat for our physical/in-person classroom training program. Included with admission, students receive companion app simulation access for practical exercises.",
-                        style: TextStyle(
-                          color: Colors.white70,
-                          fontSize: 12,
-                          height: 1.45,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [
-                          _infoChip(
-                            Icons.how_to_reg_rounded,
-                            "Online Seat Registration",
-                          ),
-                          _infoChip(
-                            Icons.location_on_outlined,
-                            "Offline Classroom Training",
-                          ),
-                          _infoChip(
-                            Icons.terminal_rounded,
-                            "Companion App Simulation",
-                          ),
-                        ],
-                      ),
                     ],
                   ),
                 ),
 
                 const SizedBox(height: 20),
 
-                // 2. Admission Summary Card (Auto Profile Name সহ)
+                // 2. আগের মতো সুন্দর Package / Order Summary Card
                 const Text(
-                  "ADMISSION & PROGRAM SUMMARY",
+                  "ORDER SUMMARY",
                   style: TextStyle(
                     color: Colors.white54,
                     fontSize: 11,
@@ -600,105 +572,42 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     color: kCardColor,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: kPrimaryColor.withOpacity(0.35)),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: kPrimaryColor.withOpacity(0.3)),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      // Auto-detected Student Profile Row
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF0EA5E9).withOpacity(0.12),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: const Color(0xFF38BDF8).withOpacity(0.3),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Icon(
-                              Icons.account_circle_rounded,
-                              color: Color(0xFF38BDF8),
-                              size: 16,
+                            Text(
+                              widget.planName,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 16,
+                              ),
                             ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                "Applicant Profile: $_profileName",
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                            const SizedBox(height: 4),
+                            Text(
+                              widget.duration,
+                              style: const TextStyle(
+                                color: Colors.white54,
+                                fontSize: 13,
                               ),
                             ),
                           ],
                         ),
                       ),
-                      const SizedBox(height: 12),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  widget.planName,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 16,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  widget.duration,
-                                  style: const TextStyle(
-                                    color: Colors.white54,
-                                    fontSize: 12.5,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Text(
-                            widget.price,
-                            style: const TextStyle(
-                              color: Color(0xFF38BDF8),
-                              fontWeight: FontWeight.w800,
-                              fontSize: 22,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const Divider(color: Colors.white12, height: 22),
-                      const Row(
-                        children: [
-                          Icon(
-                            Icons.check_circle_outline_rounded,
-                            color: Color(0xFF4ADE80),
-                            size: 15,
-                          ),
-                          SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              "Includes: Offline In-Person Classes + Educational Simulation Lab Access",
-                              style: TextStyle(
-                                color: Colors.white70,
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                        ],
+                      Text(
+                        widget.price,
+                        style: const TextStyle(
+                          color: kPrimaryColor,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 22,
+                        ),
                       ),
                     ],
                   ),
@@ -989,7 +898,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                           ),
                         )
                             : const Text(
-                          "Complete Offline Course Admission",
+                          "Complete Apply" ,
                           style: TextStyle(
                             color: Colors.white,
                             fontWeight: FontWeight.bold,
@@ -1003,32 +912,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             ),
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _infoChip(IconData icon, String label) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.06),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.white.withOpacity(0.1)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 13, color: const Color(0xFF38BDF8)),
-          const SizedBox(width: 5),
-          Text(
-            label,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
       ),
     );
   }

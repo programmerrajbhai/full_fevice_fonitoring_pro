@@ -555,7 +555,7 @@ class _HackerDrawerState extends State<HackerDrawer> {
 }
 
 // =========================================================================
-// TERMINAL EXECUTION SCREEN
+// TERMINAL EXECUTION SCREEN (LOCKED UNTIL TIMER COMPLETES)
 // =========================================================================
 class _TerminalLogEntry {
   final String tag;
@@ -603,6 +603,7 @@ class _ToolTerminalScreenState extends State<_ToolTerminalScreen> {
     );
     _startTerminalSequence();
   }
+
   List<_TerminalLogEntry> _buildScriptForService(String key, String title) {
     final upperModule = key.toUpperCase();
     const Color green = Color(0xFF22C55E);
@@ -684,7 +685,8 @@ class _ToolTerminalScreenState extends State<_ToolTerminalScreen> {
   }
 
   void _goToVerificationScreen() {
-    if (_navigated || !mounted) return;
+    // টাইম শেষ হওয়ার আগে কোনোভাবেই নেভিগেট হবে না
+    if (!_isCompleted || _navigated || !mounted) return;
     _navigated = true;
     _logTimer?.cancel();
 
@@ -714,224 +716,223 @@ class _ToolTerminalScreenState extends State<_ToolTerminalScreen> {
         ? 1.0
         : (_currentIndex / _scriptLogs.length).clamp(0.0, 1.0);
 
-    return Scaffold(
-      backgroundColor: const Color(0xFF060A12),
-      appBar: AppBar(
-        backgroundColor: kCardColor,
-        elevation: 0,
-        centerTitle: true,
-        iconTheme: const IconThemeData(color: Colors.white),
-        title: Text(
-          widget.serviceTitle,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 17,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: _goToVerificationScreen,
-            child: const Text(
-              "Skip",
-              style: TextStyle(
-                color: kPrimaryColor,
-                fontWeight: FontWeight.bold,
-                fontSize: 13,
-              ),
+    // PopScope দিয়ে ব্যাক বাটন/জেসচার লক করা হয়েছে যতক্ষণ না টাইমার শেষ হয়
+    return PopScope(
+      canPop: _isCompleted,
+      child: Scaffold(
+        backgroundColor: const Color(0xFF060A12),
+        appBar: AppBar(
+          backgroundColor: kCardColor,
+          elevation: 0,
+          centerTitle: true,
+          // টাইম শেষ না হওয়া পর্যন্ত ব্যাক অ্যারো দেখাবে না
+          automaticallyImplyLeading: _isCompleted,
+          iconTheme: const IconThemeData(color: Colors.white),
+          title: Text(
+            widget.serviceTitle,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 17,
+              fontWeight: FontWeight.w600,
             ),
           ),
-        ],
-      ),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(18.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: kCardColor,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: terminalGreen.withOpacity(0.3),
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+        ),
+        // AbsorbPointer দিয়ে টার্মিনাল চলা অবস্থায় স্ক্রিনের যেকোনো ক্লিক ব্লক করা হয়েছে
+        body: AbsorbPointer(
+          absorbing: !_isCompleted,
+          child: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(18.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: kCardColor,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: terminalGreen.withOpacity(0.3),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Container(
-                          width: 10,
-                          height: 10,
-                          decoration: const BoxDecoration(
-                            color: Color(0xFFEF4444),
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Container(
-                          width: 10,
-                          height: 10,
-                          decoration: const BoxDecoration(
-                            color: Color(0xFFF59E0B),
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Container(
-                          width: 10,
-                          height: 10,
-                          decoration: const BoxDecoration(
-                            color: terminalGreen,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            "root@ecf-node:~/${widget.serviceKey}",
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontFamily: 'monospace',
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
+                        Row(
+                          children: [
+                            Container(
+                              width: 10,
+                              height: 10,
+                              decoration: const BoxDecoration(
+                                color: Color(0xFFEF4444),
+                                shape: BoxShape.circle,
+                              ),
                             ),
-                          ),
+                            const SizedBox(width: 6),
+                            Container(
+                              width: 10,
+                              height: 10,
+                              decoration: const BoxDecoration(
+                                color: Color(0xFFF59E0B),
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Container(
+                              width: 10,
+                              height: 10,
+                              decoration: const BoxDecoration(
+                                color: terminalGreen,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                "root@ecf-node:~/${widget.serviceKey}",
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontFamily: 'monospace',
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              "${(progress * 100).toInt()}%",
+                              style: const TextStyle(
+                                color: terminalGreen,
+                                fontFamily: 'monospace',
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
                         ),
-                        Text(
-                          "${(progress * 100).toInt()}%",
-                          style: const TextStyle(
-                            color: terminalGreen,
-                            fontFamily: 'monospace',
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
+                        const SizedBox(height: 12),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: LinearProgressIndicator(
+                            value: progress,
+                            minHeight: 6,
+                            backgroundColor: Colors.white10,
+                            valueColor: const AlwaysStoppedAnimation<Color>(
+                              terminalGreen,
+                            ),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: LinearProgressIndicator(
-                        value: progress,
-                        minHeight: 6,
-                        backgroundColor: Colors.white10,
-                        valueColor: const AlwaysStoppedAnimation<Color>(
-                          terminalGreen,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 16),
-
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF090F1C),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: Colors.white.withOpacity(0.08),
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.45),
-                        blurRadius: 16,
-                        offset: const Offset(0, 6),
-                      ),
-                    ],
                   ),
-                  child: ListView.builder(
-                    controller: _scrollController,
-                    itemCount: _visibleLogs.length + (_isCompleted ? 0 : 1),
-                    itemBuilder: (context, index) {
-                      if (index == _visibleLogs.length && !_isCompleted) {
-                        return const Padding(
-                          padding: EdgeInsets.only(top: 6),
-                          child: Text(
-                            "root@ecf-node:~# _",
-                            style: TextStyle(
-                              color: terminalGreen,
-                              fontFamily: 'monospace',
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        );
-                      }
 
-                      final entry = _visibleLogs[index];
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: RichText(
-                          text: TextSpan(
-                            style: const TextStyle(
-                              fontFamily: 'monospace',
-                              fontSize: 12.5,
-                              height: 1.45,
-                            ),
-                            children: [
-                              TextSpan(
-                                text: "${entry.tag} ",
+                  const SizedBox(height: 16),
+
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF090F1C),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: Colors.white.withOpacity(0.08),
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withOpacity(0.45),
+                            blurRadius: 16,
+                            offset: const Offset(0, 6),
+                          ),
+                        ],
+                      ),
+                      child: ListView.builder(
+                        controller: _scrollController,
+                        itemCount: _visibleLogs.length + (_isCompleted ? 0 : 1),
+                        itemBuilder: (context, index) {
+                          if (index == _visibleLogs.length && !_isCompleted) {
+                            return const Padding(
+                              padding: EdgeInsets.only(top: 6),
+                              child: Text(
+                                "root@ecf-node:~# _",
                                 style: TextStyle(
-                                  color: entry.color,
+                                  color: terminalGreen,
+                                  fontFamily: 'monospace',
+                                  fontSize: 13,
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
-                              TextSpan(
-                                text: entry.message,
-                                style: const TextStyle(color: Colors.white),
+                            );
+                          }
+
+                          final entry = _visibleLogs[index];
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: RichText(
+                              text: TextSpan(
+                                style: const TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 12.5,
+                                  height: 1.45,
+                                ),
+                                children: [
+                                  TextSpan(
+                                    text: "${entry.tag} ",
+                                    style: TextStyle(
+                                      color: entry.color,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  TextSpan(
+                                    text: entry.message,
+                                    style: const TextStyle(color: Colors.white),
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 16),
+
+                  SizedBox(
+                    height: 52,
+                    child: ElevatedButton.icon(
+                      onPressed: _isCompleted ? _goToVerificationScreen : null,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: kPrimaryColor,
+                        disabledBackgroundColor: kPrimaryColor.withOpacity(0.35),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
                         ),
-                      );
-                    },
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 16),
-
-              SizedBox(
-                height: 52,
-                child: ElevatedButton.icon(
-                  onPressed: _goToVerificationScreen,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: kPrimaryColor,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      ),
+                      icon: Icon(
+                        _isCompleted
+                            ? Icons.verified_user_rounded
+                            : Icons.lock_clock_rounded,
+                        color: Colors.white,
+                        size: 20,
+                      ),
+                      label: Text(
+                        _isCompleted
+                            ? "Continue to Verification"
+                            : "Initializing Module... Please Wait",
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15,
+                        ),
+                      ),
                     ),
                   ),
-                  icon: const Icon(
-                    Icons.verified_user_rounded,
-                    color: Colors.white,
-                    size: 20,
-                  ),
-                  label: Text(
-                    _isCompleted
-                        ? "Continue to Verification"
-                        : "Initializing Module...",
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 15,
-                    ),
-                  ),
-                ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
     );
   }
 }
-

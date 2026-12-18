@@ -3,35 +3,27 @@ import 'package:url_launcher/url_launcher.dart';
 import '../constants.dart';
 import 'checkout_screen.dart';
 
-class _TrainingTrackPlan {
+class _SubscriptionPlan {
   final String title;
   final String badge;
   final String regularPrice;
   final String offerPrice;
   final String checkoutPrice;
-  final String durationText;
-  final String modeText;
-  final String trackBadge;
-  final IconData modeIcon;
-  final Color iconBgColor;
-  final Color iconColor;
+  final String validity;
+  final String deviceLimit;
+  final String? dailyCredit;
   final bool isPopular;
-  final bool isBestValue;
 
-  const _TrainingTrackPlan({
+  const _SubscriptionPlan({
     required this.title,
     required this.badge,
     required this.regularPrice,
     required this.offerPrice,
     required this.checkoutPrice,
-    required this.durationText,
-    required this.modeText,
-    required this.trackBadge,
-    required this.modeIcon,
-    required this.iconBgColor,
-    required this.iconColor,
+    required this.validity,
+    required this.deviceLimit,
+    this.dailyCredit,
     this.isPopular = false,
-    this.isBestValue = false,
   });
 }
 
@@ -43,65 +35,54 @@ class SubscriptionScreen extends StatefulWidget {
 }
 
 class _SubscriptionScreenState extends State<SubscriptionScreen> {
-  int _selectedPlanIndex = 1; // Default: 6 Months - Pro Mentorship
+  int _selectedPlanIndex = 1; // ডিফল্টভাবে Advanced প্ল্যান হাইলাইট করা
 
   static const String _guideVideoUrl =
-      "https://youtube.com/shorts/wStinOoRhow?si=MpbWHC0sQAMpL_RZ";
 
-  final List<_TrainingTrackPlan> _plans = const [
-    _TrainingTrackPlan(
-      title: "3 Months - Core Skill Track",
+
+      "https://www.youtube.com/shorts/2jxkyt_QBXQ";
+
+  final List<_SubscriptionPlan> _plans = const [
+    _SubscriptionPlan(
+      title: "3 Months | Starter",
       badge: "50% OFF",
       regularPrice: "৳6,999",
       offerPrice: "৳3,499",
       checkoutPrice: "3499৳",
-      durationText: "Duration: 90 Days",
-      modeText: "Offline Class + Sim Lab",
-      trackBadge: "Core Curriculum",
-      modeIcon: Icons.science_outlined,
-      iconBgColor: Color(0xFF064E3B),
-      iconColor: Color(0xFF34D399),
+      validity: "90 Days",
+      deviceLimit: "1 Device",
+      dailyCredit: null,
     ),
-    _TrainingTrackPlan(
-      title: "6 Months - Pro Mentorship",
+    _SubscriptionPlan(
+      title: "6 Months | Advanced",
       badge: "50% OFF • POPULAR",
       regularPrice: "৳9,999",
       offerPrice: "৳4,999",
       checkoutPrice: "4999৳",
-      durationText: "Duration: 180 Days",
-      modeText: "Offline Workshop + Sim",
-      trackBadge: "Mentorship Track",
-      modeIcon: Icons.groups_outlined,
-      iconBgColor: Color(0xFF0C4A6E),
-      iconColor: Color(0xFF38BDF8),
+      validity: "180 Days",
+      deviceLimit: "180 Devices",
+      dailyCredit: "Daily Credit: 1",
       isPopular: true,
     ),
-    _TrainingTrackPlan(
-      title: "1 Year - Advanced Mastery",
+    _SubscriptionPlan(
+      title: "1 Year | Ultra Pro",
       badge: "50% OFF",
       regularPrice: "৳13,999",
       offerPrice: "৳6,999",
       checkoutPrice: "6999৳",
-      durationText: "Duration: 365 Days",
-      modeText: "In-Person + Case Labs",
-      trackBadge: "Full Curriculum",
-      modeIcon: Icons.menu_book_outlined,
-      iconBgColor: Color(0xFF3B0764),
-      iconColor: Color(0xFFC084FC),
+      validity: "365 Days",
+      deviceLimit: "365 Devices",
+      dailyCredit: "Daily Credit: 2",
     ),
-    _TrainingTrackPlan(
-      title: "Lifetime - Complete Career Track",
+    _SubscriptionPlan(
+      title: "Lifetime | Ultra Pro Max",
       badge: "50% OFF • BEST VALUE",
       regularPrice: "৳23,999",
       offerPrice: "৳11,999",
       checkoutPrice: "11999৳",
-      durationText: "Duration: Lifetime",
-      modeText: "Offline & Career Support",
-      trackBadge: "All-Access Track",
-      modeIcon: Icons.support_agent_outlined,
-      iconBgColor: Color(0xFF422006),
-      iconColor: Color(0xFFFACC15),
-      isBestValue: true,
+      validity: "Lifetime Access",
+      deviceLimit: "Unlimited Devices",
+      dailyCredit: "Daily Credit: Unlimited",
     ),
   ];
 
@@ -136,6 +117,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
   Widget build(BuildContext context) {
     final selectedPlan = _plans[_selectedPlanIndex];
     const Color accentGreen = Color(0xFF22C55E);
+    const Color offerOrange = Color(0xFFF59E0B);
 
     return Scaffold(
       backgroundColor: kBackgroundColor,
@@ -375,14 +357,14 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // 4. Training Program Cards
+                  // 4. প্যাকেজ কার্ড লিস্ট
                   ListView.separated(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
                     itemCount: _plans.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 12),
+                    separatorBuilder: (_, __) => const SizedBox(height: 14),
                     itemBuilder: (context, index) {
-                      return _buildPlanCard(index, accentGreen);
+                      return _buildPlanCard(index, accentGreen, offerOrange);
                     },
                   ),
                 ],
@@ -468,7 +450,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                               planName: selectedPlan.title,
                               price: selectedPlan.checkoutPrice,
                               duration:
-                              "${selectedPlan.durationText} • ${selectedPlan.trackBadge}",
+                              "${selectedPlan.validity} • ${selectedPlan.deviceLimit}",
                             ),
                           ),
                         );
@@ -509,16 +491,9 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
     );
   }
 
-  Widget _buildPlanCard(int index, Color accentGreen) {
+  Widget _buildPlanCard(int index, Color accentGreen, Color offerOrange) {
     final bool isSelected = _selectedPlanIndex == index;
     final plan = _plans[index];
-
-    final Color badgeBorder = plan.isBestValue
-        ? const Color(0xFFEAB308)
-        : accentGreen;
-    final Color badgeText = plan.isBestValue
-        ? const Color(0xFFFDE047)
-        : const Color(0xFF4ADE80);
 
     return GestureDetector(
       onTap: () {
@@ -527,178 +502,132 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
         });
       },
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.all(14),
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFF0A2239) : kCardColor,
+          color: isSelected ? kPrimaryColor.withOpacity(0.12) : kCardColor,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
             color: isSelected
-                ? const Color(0xFF38BDF8)
-                : Colors.white.withOpacity(0.08),
-            width: isSelected ? 1.7 : 1,
+                ? kPrimaryColor
+                : (plan.isPopular
+                ? offerOrange.withOpacity(0.35)
+                : Colors.white.withOpacity(0.07)),
+            width: isSelected ? 1.6 : 1,
           ),
           boxShadow: isSelected
               ? [
             BoxShadow(
-              color: const Color(0xFF0EA5E9).withOpacity(0.20),
+              color: kPrimaryColor.withOpacity(0.16),
               blurRadius: 14,
               offset: const Offset(0, 4),
             ),
           ]
               : [],
         ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(
-              isSelected
-                  ? Icons.radio_button_checked_rounded
-                  : Icons.radio_button_off_rounded,
-              color: isSelected ? const Color(0xFF38BDF8) : Colors.white38,
-              size: 22,
+            // --- টপ রো: রেডিও আইকন + টাইটেল + ৫০% অফ ব্যাজ ---
+            Row(
+              children: [
+                Icon(
+                  isSelected
+                      ? Icons.radio_button_checked_rounded
+                      : Icons.radio_button_off_rounded,
+                  color: isSelected ? kPrimaryColor : Colors.white54,
+                  size: 22,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    plan.title,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: accentGreen.withOpacity(0.16),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: accentGreen.withOpacity(0.45)),
+                  ),
+                  child: Text(
+                    plan.badge,
+                    style: TextStyle(
+                      color: accentGreen,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: 10),
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: plan.iconBgColor,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: plan.iconColor.withOpacity(0.35)),
-              ),
-              child: Icon(
-                Icons.school_rounded,
-                color: plan.iconColor,
-                size: 21,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+
+            const SizedBox(height: 12),
+
+            // --- প্রাইস রো: অফার প্রাইস + রেগুলার প্রাইস (কাটা) ---
+            Padding(
+              padding: const EdgeInsets.only(left: 32),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
                 children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          plan.title,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: badgeBorder.withOpacity(0.15),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: badgeBorder.withOpacity(0.6),
-                          ),
-                        ),
-                        child: Text(
-                          plan.badge,
-                          style: TextStyle(
-                            color: badgeText,
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    ],
+                  Text(
+                    plan.offerPrice,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
-                  const SizedBox(height: 5),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      Text(
-                        plan.offerPrice,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        plan.regularPrice,
-                        style: const TextStyle(
-                          color: Color(0xFFF87171),
-                          fontSize: 13,
-                          decoration: TextDecoration.lineThrough,
-                          decorationColor: Color(0xFFF87171),
-                          decorationThickness: 2,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      _buildFeatureChip(
-                        Icons.calendar_today_rounded,
-                        plan.durationText,
-                      ),
-                      _buildFeatureChip(
-                        plan.modeIcon,
-                        plan.modeText,
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isSelected
-                              ? const Color(0xFF06B6D4)
-                              : const Color(0xFF0F2942),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: isSelected
-                                ? const Color(0xFF67E8F9)
-                                : const Color(0xFF1D4ED8).withOpacity(0.45),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.bolt_rounded,
-                              size: 12,
-                              color: isSelected
-                                  ? Colors.white
-                                  : const Color(0xFF38BDF8),
-                            ),
-                            const SizedBox(width: 3),
-                            Text(
-                              plan.trackBadge,
-                              style: TextStyle(
-                                color: isSelected
-                                    ? Colors.white
-                                    : const Color(0xFF93C5FD),
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                  const SizedBox(width: 10),
+                  Text(
+                    plan.regularPrice,
+                    style: const TextStyle(
+                      color: Colors.white38,
+                      fontSize: 14,
+                      decoration: TextDecoration.lineThrough,
+                      decorationColor: Colors.redAccent,
+                      decorationThickness: 2,
+                    ),
                   ),
                 ],
               ),
+            ),
+
+            const SizedBox(height: 12),
+            Divider(height: 1, color: Colors.white.withOpacity(0.06)),
+            const SizedBox(height: 12),
+
+            // --- ফিচার চিপস: Validity, Device Limit, Daily Credit (যদি থাকে) ---
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _buildFeatureChip(
+                  Icons.calendar_today_rounded,
+                  "Validity: ${plan.validity}",
+                ),
+                _buildFeatureChip(
+                  Icons.devices_rounded,
+                  plan.deviceLimit,
+                ),
+                if (plan.dailyCredit != null)
+                  _buildFeatureChip(
+                    Icons.card_giftcard_rounded,
+                    plan.dailyCredit!,
+                    highlight: true,
+                  ),
+              ],
             ),
           ],
         ),
@@ -706,28 +635,39 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
     );
   }
 
-  Widget _buildFeatureChip(IconData icon, String label) {
+  Widget _buildFeatureChip(
+      IconData icon,
+      String label, {
+        bool highlight = false,
+      }) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: kBackgroundColor.withOpacity(0.85),
+        color: highlight
+            ? kPrimaryColor.withOpacity(0.14)
+            : kBackgroundColor.withOpacity(0.8),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.white.withOpacity(0.07)),
+        border: Border.all(
+          color: highlight
+              ? kPrimaryColor.withOpacity(0.35)
+              : Colors.white.withOpacity(0.06),
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
             icon,
-            size: 12.5,
-            color: Colors.white60,
+            size: 13.5,
+            color: highlight ? kPrimaryColor : Colors.white60,
           ),
-          const SizedBox(width: 5),
+          const SizedBox(width: 6),
           Text(
             label,
-            style: const TextStyle(
-              color: Colors.white70,
-              fontSize: 11,
+            style: TextStyle(
+              color: highlight ? Colors.white : Colors.white70,
+              fontSize: 11.5,
+              fontWeight: highlight ? FontWeight.w600 : FontWeight.normal,
             ),
           ),
         ],
